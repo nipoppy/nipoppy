@@ -1319,7 +1319,7 @@ def test_log_summary_message_no_participants_warning(
     )
 
 
-class FakeExecutor(Executor[None]):
+class DummyExecutor(Executor[None]):
     """Executor that records the items it receives."""
 
     def __init__(self, return_code=ReturnCode.SUCCESS, n_successful=None):
@@ -1368,7 +1368,7 @@ class TestHandleExecutionStrategy:
         self, workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
     ):
         """Test that work items are passed to the executor, not run locally."""
-        workflow.executor = FakeExecutor()
+        workflow.executor = DummyExecutor()
         mocked_run_locally = mocker.patch.object(workflow, "_run_locally")
         participants_sessions = [("01", "1"), ("02", "2")]
 
@@ -1384,7 +1384,7 @@ class TestHandleExecutionStrategy:
         self, workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
     ):
         """Test that write_subcohort takes precedence over the executor."""
-        workflow.executor = FakeExecutor()
+        workflow.executor = DummyExecutor()
         workflow.write_subcohort = "list.tsv"
         mocked_write = mocker.patch.object(workflow, "_write_subcohort_to_file")
 
@@ -1412,7 +1412,7 @@ class TestRunWithExecutor:
         workflow: PipelineWorkflow,
     ):
         """Test that counts and return code are updated from the executor result."""
-        workflow.executor = FakeExecutor(return_code, n_successful)
+        workflow.executor = DummyExecutor(return_code, n_successful)
         workflow._run_with_executor([("01", "1"), ("01", "2"), ("02", "1")])
 
         assert workflow.n_success == expected_success
@@ -1424,7 +1424,7 @@ class TestRunWithExecutor:
         self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture
     ):
         """Test that empty input warns and skips the executor."""
-        workflow.executor = FakeExecutor()
+        workflow.executor = DummyExecutor()
 
         workflow._run_with_executor([])
 
@@ -1438,7 +1438,7 @@ class TestLogSummaryMessageExecutor:
     @pytest.mark.no_xdist
     def test_silent(self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture):
         """Test that the summary message is silent when an executor is set."""
-        workflow.executor = FakeExecutor()
+        workflow.executor = DummyExecutor()
         workflow.n_success = 0
         workflow.n_total = 0
         workflow.return_code = ReturnCode.SUCCESS
