@@ -4,14 +4,12 @@ from pathlib import Path
 import httpx
 import pytest
 
+from nipoppy.utils.utils import get_today
 from nipoppy.zenodo_api import ZenodoAPI, ZenodoAPIError
-
-from ..conftest import (
-    TEST_PIPELINE,
-    datetime_fixture,  # noqa F401
-)
+from tests.conftest import TEST_PIPELINE
 
 ZENODO_SANDBOX = True
+SANDBOX_COMMUNITY_ID = "6bea0505-4b7e-4340-93a4-8275e747748e"
 DEFAULT_PREVIEW = "config.json"
 
 
@@ -37,10 +35,10 @@ def metadata():
                     }
                 }
             ],
-            "publication_date": "2024-04-04",
+            "publication_date": get_today(),
             "publisher": "Nipoppy",
             "resource_type": {"id": "software"},
-            "keywords": ["Nipoppy", "processing"],
+            "subjects": [{"subject": "Nipoppy"}, {"subject": "processing"}],
         }
     }
 
@@ -75,7 +73,7 @@ def test_download_invalid_record(tmp_path: Path, zenodo_api: ZenodoAPI):
     with pytest.raises(
         ZenodoAPIError,
         match=(
-            f"Failed to get files for zenodo.{record_id}: "
+            f"Failed to get record for zenodo.{record_id}: "
             "{'status': 404, 'message': 'The persistent identifier does not exist.'}"
         ),
     ):
@@ -140,6 +138,12 @@ def test_create_new_record(zenodo_api: ZenodoAPI, metadata: dict):
     response = httpx.get(f"{zenodo_api.api_endpoint}/records/{new_record_id}/files")
     assert response.json()["default_preview"] == DEFAULT_PREVIEW
 
+    # verify that the keywords (subjects) are set correctly
+    record_metadata = zenodo_api.get_record_metadata(new_record_id)
+    expected_keywords = {"Nipoppy", "processing"}
+    actual_keywords = set(record_metadata.get("keywords", []))
+    assert actual_keywords == expected_keywords
+
 
 @pytest.mark.api
 def test_create_new_record_invalid_token(zenodo_api: ZenodoAPI, metadata: dict):
@@ -193,3 +197,33 @@ def test_get_latest_version_id_invalid(zenodo_api: ZenodoAPI):
         ),
     ):
         zenodo_api.get_latest_version_id(record_id)
+
+
+@pytest.mark.api
+@pytest.mark.skipif(
+    not os.environ.get("ZENODO_TOKEN"),
+    reason="Requires Zenodo token",
+)
+def test_request_community_inclusion(zenodo_api: ZenodoAPI, metadata: dict):
+    zenodo_api.set_authorization(os.environ["ZENODO_TOKEN"])
+    doi = zenodo_api.upload_record(
+        input_dir=TEST_PIPELINE,
+        metadata=metadata,
+        default_preview_filename=DEFAULT_PREVIEW,
+    )
+
+    new_record_id = doi.split("/")[-1].removeprefix("zenodo.")
+    zenodo_api.request_community_inclusion(
+        new_record_id, community_id=zenodo_api._get_community_id("nipoppy")
+    )
+    # Verify record opened a community request for inclusion in the Nipoppy community
+    response = httpx.get(
+        f"{zenodo_api.api_endpoint}/records/{new_record_id}/requests",
+        headers=zenodo_api.client.headers,
+    )
+    response.raise_for_status()
+    assert response.json()["hits"]["total"] == 1
+    assert response.json()["hits"]["hits"][0]["type"] == "community-inclusion"
+    assert response.json()["hits"]["hits"][0]["receiver"] == {
+        "community": SANDBOX_COMMUNITY_ID
+    }
