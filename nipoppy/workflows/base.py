@@ -12,9 +12,17 @@ from functools import cached_property
 from pathlib import Path
 from typing import Protocol
 
+from pydantic_core import ValidationError
+
 from nipoppy.base import Base
-from nipoppy.env import EXT_LOG, PROGRAM_NAME, StrOrPathLike
-from nipoppy.exceptions import FileOperationError, ReturnCode
+from nipoppy.env import (
+    BUG_REPORT_URL,
+    DISCORD_URL,
+    EXT_LOG,
+    PROGRAM_NAME,
+    StrOrPathLike,
+)
+from nipoppy.exceptions import FileOperationError, NipoppyError, ReturnCode
 from nipoppy.layout import DatasetLayout
 from nipoppy.logger import get_logger
 from nipoppy.study import Study
@@ -32,6 +40,7 @@ from nipoppy.workflows.services.telemetry import (
     _TelemetryHandler,
     get_telemetry_handler,
 )
+from nipoppy.zenodo_api import ZenodoAPIError
 
 logger = get_logger()
 
@@ -181,7 +190,7 @@ class BaseWorkflow(Base, ABC):
         self.verbose = verbose
 
         # for the CLI
-        self.return_code = ReturnCode.SUCCESS
+        self.return_code = None
 
         self._telemetry: _TelemetryHandler | None = None
 
@@ -189,6 +198,7 @@ class BaseWorkflow(Base, ABC):
 
     def run_setup(self):
         """Run the setup part of the workflow."""
+        self.return_code = ReturnCode.SUCCESS
         logger.debug(self)
         if self.dry_run:
             logger.info("Doing a dry run")
@@ -207,16 +217,48 @@ class BaseWorkflow(Base, ABC):
     def run(self):
         """Run the workflow."""
         try:
-            self.run_setup()
-            self.run_main()
+            try:
+                self.run_setup()
+                self.run_main()
+            finally:
+                self.run_cleanup()
+        except NipoppyError as e:
+            self.return_code = e.code
+            logger.error(e)
+            hint = e.troubleshooting_hint
+            if hint is not None:
+                logger.info(f"Troubleshooting: {hint}")
+            raise
+        except ValidationError as e:
+            self.return_code = ReturnCode.INVALID_CONFIG
+            logger.error(e)
+            logger.info(
+                "Troubleshooting: Review your configuration fields and value types."
+            )
+            raise
+        except ZenodoAPIError as e:
+            self.return_code = ReturnCode.KNOWN_FAILURE
+            logger.error(e)
+            raise
+        except Exception:
+            self.return_code = ReturnCode.UNKNOWN_FAILURE
+            logger.exception("Unexpected error occurred")
+            logger.info(
+                "This failure was unexpected. Please report it with the command "
+                f"you ran and relevant logs on GitHub: {BUG_REPORT_URL} or ask on "
+                f"Discord: {DISCORD_URL}"
+            )
+            raise
         finally:
-            self.run_cleanup()
-            # for the telemetry to get the correct return code
-            return_code = self.return_code
-            if sys.exc_info()[0] is not None and return_code == ReturnCode.SUCCESS:
-                return_code = ReturnCode.UNKNOWN_FAILURE
             if self._telemetry is not None:
-                self._telemetry.record_command_completion(self.name, return_code)
+                self._telemetry.record_command_completion(self.name, self.return_code)
+
+    def run_and_exit(self):
+        """Run the workflow and exit the process with its return code."""
+        try:
+            self.run()
+        finally:
+            sys.exit(self.return_code)
 
 
 class BaseDatasetWorkflow(BaseWorkflow, ABC):

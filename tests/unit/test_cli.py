@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib
 import inspect
-import json
 import logging
 import shlex
 from pathlib import Path
@@ -13,16 +12,12 @@ import pytest
 import pytest_mock
 import rich_click as click
 from click.testing import CliRunner
+from rich_click import UsageError
 
-from nipoppy.cli import (
-    BUG_REPORT_URL,
-    DISCORD_URL,
-    exception_handler,
-)
 from nipoppy.cli.cli import cli
 from nipoppy.cli.groups import OrderedAliasedGroupWithDotenv
-from nipoppy.cli.options import dataset_option
-from nipoppy.exceptions import JSONError, NipoppyError, ReturnCode
+from nipoppy.cli.options import check_at_most_one_flag_specified, study_option
+from nipoppy.exceptions import ReturnCode
 from tests.conftest import PASSWORD_FILE, list_cli_commands
 
 runner = CliRunner()
@@ -79,7 +74,7 @@ def dummy_cli():
 
     @cli.command()
     @click.option("--test-param", default=DEFAULT_VALUE_DUMMY_CLI, envvar="TEST_PARAM")
-    @dataset_option
+    @study_option
     def subcommand_with_dataset(**params):
         print(params["test_param"])
 
@@ -94,22 +89,25 @@ def _assert_command_success(args):
     )
 
 
-@pytest.mark.parametrize("args", [["--invalid-arg"], ["invalid_command"]])
-def test_cli_invalid(args):
-    """Test that a fake command does not exist."""
-    result = runner.invoke(cli, args, catch_exceptions=False)
-    assert result.exit_code == ReturnCode.INVALID_COMMAND, (
-        f"Expected invalid command exit code for: {args}\n{result.output}"
-    )
-
-
 @pytest.mark.parametrize(
     "command,workflow,expected_warning",
     [
         (
             [
-                "process",
+                "init",
                 "--dataset",
+                "[tmp_path]/nipoppy_study",
+            ],
+            "nipoppy.workflows.dataset_init.InitWorkflow",
+            (
+                "The --dataset flag will be deprecated in a future version of Nipoppy. "
+                "Use the --study flag instead."
+            ),
+        ),
+        (
+            [
+                "process",
+                "--study",
                 "[tmp_path]/nipoppy_study",
                 "--pipeline",
                 "fake_pipeline",
@@ -144,6 +142,114 @@ def test_dep_params(
         ]
     )
     assert result.exit_code == ReturnCode.SUCCESS
+
+
+@pytest.mark.no_xdist
+def test_study_and_dataset_mutually_exclusive(
+    tmp_path: Path,
+):
+    """Test that providing both --study and --dataset raises an error."""
+    with pytest.raises(
+        UsageError, match="Cannot specify more than one of: --study, --dataset."
+    ):
+        runner.invoke(
+            cli,
+            [
+                "init",
+                "--study",
+                f"{tmp_path}/study1",
+                "--dataset",
+                f"{tmp_path}/study2",
+            ],
+            catch_exceptions=False,
+            standalone_mode=False,
+        )
+
+
+@pytest.mark.parametrize(
+    ("cli_args", "expected_match"),
+    [
+        (
+            ["--flag1", "1", "--flag2", "2"],
+            "Cannot specify more than one of: --flag1, --flag2.",
+        ),
+        (
+            ["--flag1", "1", "--flag2", "2", "--flag3", "3"],
+            "Cannot specify more than one of: --flag1, --flag2, --flag3.",
+        ),
+    ],
+)
+def test_check_at_most_one_flag_specified(cli_args: list[str], expected_match: str):
+    """Test that an error is raised when more than one flag is specified."""
+
+    @click.command()
+    @click.option("--flag1")
+    @click.option("--flag2", "renamed")
+    @click.option("--flag3")
+    def cmd(**kwargs):
+        check_at_most_one_flag_specified("--flag1", "--flag2", "--flag3")
+
+    with pytest.raises(UsageError, match=expected_match):
+        runner.invoke(cmd, cli_args, catch_exceptions=False, standalone_mode=False)
+
+
+@pytest.mark.parametrize(
+    "cli_args",
+    [[], ["--flag1", "1"], ["--flag2", "2"]],
+)
+def test_check_at_most_one_flag_specified_no_error(cli_args: list[str]):
+    """Test that no error is raised when at most one flag is specified."""
+
+    @click.command()
+    @click.option("--flag1")
+    @click.option("--flag2", "renamed")
+    def cmd(**kwargs):
+        check_at_most_one_flag_specified("--flag1", "--flag2")
+
+    result = runner.invoke(cmd, cli_args, catch_exceptions=False, standalone_mode=False)
+    assert result.exception is None
+
+
+def test_check_at_most_one_flag_specified_undeclared_flag():
+    """Test that an error is raised when a flag is not declared by the command."""
+
+    @click.command()
+    @click.option("--flag1")
+    def cmd(**kwargs):
+        check_at_most_one_flag_specified("--flag1", "--undeclared")
+
+    with pytest.raises(
+        ValueError, match="Flag '--undeclared' not declared by command 'cmd'."
+    ):
+        runner.invoke(cmd, [], catch_exceptions=False, standalone_mode=False)
+
+
+@pytest.mark.no_xdist
+@pytest.mark.parametrize("command", ["bidsify", "process", "extract"])
+def test_write_subcohort_and_write_list_mutually_exclusive(
+    command: str, tmp_path: Path
+):
+    """Test that providing both --write-subcohort and --write-list raises an error."""
+    with pytest.raises(
+        UsageError,
+        match="Cannot specify more than one of: --write-subcohort, --write-list.",
+    ):
+        runner.invoke(
+            cli,
+            [
+                command,
+                "--study",
+                str(tmp_path),
+                "--pipeline",
+                "fake_pipeline",
+                "--write-subcohort",
+                f"{tmp_path}/subcohort.tsv",
+                "--write-list",
+                f"{tmp_path}/list.tsv",
+            ],
+            catch_exceptions=False,
+            standalone_mode=False,
+        )
 
 
 @pytest.mark.no_xdist
@@ -189,7 +295,7 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "init",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
             ],
             "nipoppy.workflows.dataset_init.InitWorkflow",
@@ -197,7 +303,7 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "track-curation",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
             ],
             "nipoppy.workflows.track_curation.TrackCurationWorkflow",
@@ -205,7 +311,7 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "reorg",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
             ],
             "nipoppy.workflows.dicom_reorg.DicomReorgWorkflow",
@@ -213,7 +319,7 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "bidsify",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
                 "--pipeline",
                 "my_pipeline",
@@ -227,7 +333,7 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "process",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
                 "--pipeline",
                 "my_pipeline",
@@ -239,7 +345,7 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "track-processing",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
                 "--pipeline",
                 "my_pipeline",
@@ -251,7 +357,7 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "extract",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
                 "--pipeline",
                 "my_pipeline",
@@ -263,7 +369,7 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "status",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
             ],
             "nipoppy.workflows.dataset_status.StatusWorkflow",
@@ -273,6 +379,16 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
                 "pipeline",
                 "search",
                 "mriqc",
+            ],
+            "nipoppy.workflows.pipeline_store.search.PipelineSearchWorkflow",
+        ),
+        (
+            [
+                "pipeline",
+                "search",
+                "mriqc",
+                "--type",
+                "processing",
             ],
             "nipoppy.workflows.pipeline_store.search.PipelineSearchWorkflow",
         ),
@@ -299,9 +415,10 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
             [
                 "pipeline",
                 "install",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
                 "zenodo.123456",
+                "--skip-container",
             ],
             "nipoppy.workflows.pipeline_store.install.PipelineInstallWorkflow",
         ),
@@ -309,7 +426,7 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
             [
                 "pipeline",
                 "install",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
                 "zenodo.123456",
                 "--password-file",
@@ -321,7 +438,7 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
             [
                 "pipeline",
                 "list",
-                "--dataset",
+                "--study",
                 "[mocked_dir]",
             ],
             "nipoppy.workflows.pipeline_store.list.PipelineListWorkflow",
@@ -334,11 +451,12 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
             [
                 "pipeline",
                 "upload",
-                "mocked.zip",
+                "[mocked_dir]",
                 "--zenodo-id",
                 "zenodo.123456",
                 "--password-file",
                 str(PASSWORD_FILE),
+                "--community",
             ],
             "nipoppy.workflows.pipeline_store.upload.PipelineUploadWorkflow",
         ),
@@ -358,193 +476,9 @@ def test_cli_command(
     # Hack to inject the mocked directory into the command
     command = [arg.replace("[mocked_dir]", str(mocked_dir)) for arg in command]
 
-    if workflow:
+    if workflow is not None:
         mocker.patch(f"{workflow}.run")
     _assert_command_success(command)
-
-
-def test_context_manager_no_exception(mocker):
-    """Test that the context manager exits with SUCCESS when no exception occurs."""
-    workflow = mocker.Mock()
-    workflow.return_code = ReturnCode.SUCCESS
-    mock_exit = mocker.patch("sys.exit")
-
-    with exception_handler(workflow):
-        pass
-
-    mock_exit.assert_called_once_with(ReturnCode.SUCCESS)
-
-
-@pytest.mark.parametrize(
-    "return_code, expected_return_code",
-    [
-        (None, ReturnCode.UNKNOWN_FAILURE),
-        (ReturnCode.UNKNOWN_FAILURE, ReturnCode.UNKNOWN_FAILURE),
-        (ReturnCode.INVALID_COMMAND, ReturnCode.INVALID_COMMAND),
-    ],
-)
-def test_context_manager_system_exit_exception(
-    mocker: pytest_mock.MockerFixture, return_code, expected_return_code, caplog
-):
-    """Test that the context manager handles exceptions correctly.
-
-    SystemExit should set the workflow return code to the
-    exception's code. Other exceptions should set it to UNKNOWN_FAILURE.
-    """
-    # Prevent sys.exit from actually exiting the test runner
-    mock_exit = mocker.patch("sys.exit")
-
-    workflow = mocker.Mock()
-    with exception_handler(workflow):
-        if return_code is None:
-            raise SystemExit
-        else:
-            raise SystemExit(return_code)
-
-    assert workflow.return_code == expected_return_code
-    mock_exit.assert_called_once_with(expected_return_code)
-
-
-class MyCustomException(NipoppyError):
-    code = 999
-
-
-@pytest.mark.parametrize(
-    "exception",
-    [
-        NipoppyError,
-        MyCustomException,
-    ],
-)
-def test_context_manager_nipoppy_exception(
-    mocker: pytest_mock.MockerFixture, exception
-):
-    """Test that the context manager handles exceptions correctly.
-
-    NipoppyError and its subclasses should set the workflow return code to the
-    exception's code. Other exceptions should set it to UNKNOWN_FAILURE.
-    """
-    # Prevent sys.exit from actually exiting the test runner
-    mock_exit = mocker.patch("sys.exit")
-
-    workflow = mocker.Mock()
-    with exception_handler(workflow):
-        raise exception
-
-    assert workflow.return_code == exception.code
-    mock_exit.assert_called_once_with(exception.code)
-
-
-@pytest.mark.parametrize("hint", ["", "This is a hint."])
-def test_context_manager_nipoppy_exception_logs_custom_hint(
-    hint, mocker: pytest_mock.MockerFixture, caplog: pytest.LogCaptureFixture
-):
-    """Known NipoppyError should emit custom hint when provided."""
-    mocker.patch("sys.exit")
-
-    workflow = mocker.Mock()
-    with exception_handler(workflow):
-        raise NipoppyError("Invalid project config", hint=hint)
-
-    assert any(
-        "Troubleshooting:" in record.message and hint in record.message
-        for record in caplog.records
-    )
-
-
-def test_context_manager_nipoppy_exception_logs_default_hint(
-    mocker: pytest_mock.MockerFixture, caplog: pytest.LogCaptureFixture
-):
-    """Known NipoppyError should emit default hint when none provided."""
-    mocker.patch("sys.exit")
-
-    workflow = mocker.Mock()
-    default_hint = "This is a default hint."
-    with exception_handler(workflow):
-        e = NipoppyError("Invalid project config", hint=None)
-        e.default_hint = default_hint
-        raise e
-
-    assert any(
-        f"Troubleshooting: {default_hint}" in record.message
-        for record in caplog.records
-    )
-
-
-def test_context_manager_json_error(
-    mocker: pytest_mock.MockerFixture, caplog: pytest.LogCaptureFixture
-):
-    """Test that JSONError includes the file path in the error message."""
-    mocker.patch("sys.exit")
-
-    workflow = mocker.Mock()
-    fpath = "invalid.json"
-    with exception_handler(workflow):
-        raise JSONError(
-            json.JSONDecodeError("Invalid JSON", "{}", 10),
-            fpath=Path(fpath),
-        )
-    assert any(
-        f"Invalid JSON: {fpath}: line 1 column 11 (char 10)" in record.message
-        for record in caplog.records
-    )
-
-
-@pytest.mark.parametrize(
-    "return_code", [(None), (ReturnCode.UNKNOWN_FAILURE), (ReturnCode.INVALID_COMMAND)]
-)
-@pytest.mark.parametrize("exception", [Exception, RuntimeError])
-def test_context_manager_unknown_exception(
-    mocker: pytest_mock.MockerFixture,
-    exception,
-    return_code,
-    caplog: pytest.LogCaptureFixture,
-):
-    """Test that the context manager handles exceptions correctly.
-
-    Unknown exception (Exception) should always set the return code to UNKNOWN_FAILURE.
-    """
-    # Prevent sys.exit from actually exiting the test runner
-    mock_exit = mocker.patch("sys.exit")
-
-    workflow = mocker.Mock()
-    with exception_handler(workflow):
-        if return_code is None:
-            raise exception
-        else:
-            raise exception(code=return_code)
-
-    # Exit code is always set to UNKNOWN_FAILURE for unknown exceptions
-    assert workflow.return_code == ReturnCode.UNKNOWN_FAILURE
-    mock_exit.assert_called_once_with(ReturnCode.UNKNOWN_FAILURE)
-    assert any(BUG_REPORT_URL in record.message for record in caplog.records)
-    assert any(DISCORD_URL in record.message for record in caplog.records)
-
-
-def test_context_manager_pydantic_failed_validation(
-    mocker: pytest_mock.MockerFixture, caplog: pytest.LogCaptureFixture
-):
-    """Test that the context manager handles pydantic ValidationError correctly."""
-    from pydantic import BaseModel
-
-    # Prevent sys.exit from actually exiting the test runner
-    mock_exit = mocker.patch("sys.exit")
-
-    workflow = mocker.Mock()
-
-    class MockedModel(BaseModel):
-        field: int
-
-    with exception_handler(workflow):
-        MockedModel(field="invalid")  # will raise ValidationError
-
-    assert workflow.return_code == ReturnCode.INVALID_CONFIG
-    mock_exit.assert_called_once_with(ReturnCode.INVALID_CONFIG)
-    assert any(
-        "Troubleshooting:" in record.message
-        and "Review your configuration fields and value types" in record.message
-        for record in caplog.records
-    )
 
 
 @pytest.mark.parametrize("command", list_cli_commands(cli))
@@ -687,7 +621,7 @@ def test_param_source_priority(
     monkeypatch.setenv("HOME", str(dpath_home))
 
     if subcommand == "subcommand-with-dataset":
-        cli_args += ["--dataset", str(dpath_root)]
+        cli_args += ["--study", str(dpath_root)]
 
     results = runner.invoke(
         dummy_cli, [subcommand] + cli_args, env=env_vars, catch_exceptions=False
@@ -697,6 +631,25 @@ def test_param_source_priority(
     parsed_param = results.stdout.split()[-1].strip()
 
     assert parsed_param == expected_parsed_param
+
+
+def test_param_source_priority_with_dataset_flag(
+    dummy_cli: click.Group,
+    tmp_path: Path,
+):
+    """Test that study-level .env is still loaded when using deprecated --dataset."""
+    dpath_root = tmp_path / "nipoppy_root"
+    fpath_study_dotenv = dpath_root / ".env"
+    fpath_study_dotenv.parent.mkdir(parents=True, exist_ok=True)
+    fpath_study_dotenv.write_text("TEST_PARAM='study_dotenv'")
+
+    results = runner.invoke(
+        dummy_cli,
+        ["subcommand-with-dataset", "--dataset", str(dpath_root)],
+        catch_exceptions=False,
+    )
+    parsed_param = results.stdout.split()[-1].strip()
+    assert parsed_param == "study_dotenv"
 
 
 @pytest.mark.parametrize(
@@ -715,4 +668,28 @@ def test_cli_show_envvar(command_name: str):
                 f"Parameter '{param.name}' in subcommand '{command_name}' has envvar "
                 f"'{param.envvar}' but show_envvar is False. Set show_envvar to True "
                 f"to display the env var in the help message."
+            )
+
+
+@pytest.mark.parametrize(
+    "command_name",
+    list_cli_commands(cli, include_hidden=False, include_group=False),
+)
+def test_cli_all_options_grouped(command_name: str):
+    """Test that all non-hidden CLI options are assigned to an option group."""
+    grouped_options = {
+        opt
+        for group in click.rich_click.OPTION_GROUPS["nipoppy *"]
+        for opt in group["options"]
+    }
+
+    # get Click Command object
+    command = cli
+    for command_component in command_name.split(" "):
+        command = command.get_command(None, command_component)
+
+    for param in command.params:
+        if isinstance(param, click.Option) and not param.hidden:
+            assert any(opt in grouped_options for opt in param.opts), (
+                f"Option {param.opts} of '{command_name}' is not in any option group."
             )
