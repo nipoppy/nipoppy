@@ -1320,18 +1320,17 @@ def test_log_summary_message_no_participants_warning(
 
 
 class DummyExecutor(Executor[None]):
-    """Executor that records the items it receives."""
+    """Executor returning a configurable result."""
 
     def __init__(self, return_code=ReturnCode.SUCCESS, n_successful=None):
         self.return_code = return_code
         self.n_successful = n_successful
-        self.items = None
 
     def execute(self, items):
-        """Record items and report the configured result."""
-        self.items = list(items)
-        n = len(self.items) if self.n_successful is None else self.n_successful
-        return ExecutionResult(self.return_code, self.items[:n], self.items[n:])
+        """Report the configured result."""
+        items = list(items)
+        n = len(items) if self.n_successful is None else self.n_successful
+        return ExecutionResult(self.return_code, items[:n], items[n:])
 
 
 def test_init_hpc_write_subcohort():
@@ -1369,29 +1368,28 @@ class TestHandleExecutionStrategy:
     ):
         """Test that work items are passed to the executor, not run locally."""
         workflow.executor = DummyExecutor()
+        spy_execute = mocker.spy(workflow.executor, "execute")
         mocked_run_locally = mocker.patch.object(workflow, "_run_locally")
         participants_sessions = [("01", "1"), ("02", "2")]
 
         workflow._handle_execution_strategy(participants_sessions)
 
         mocked_run_locally.assert_not_called()
-        assert workflow.executor.items == [
-            WorkItem("01", "1"),
-            WorkItem("02", "2"),
-        ]
+        spy_execute.assert_called_once_with([WorkItem("01", "1"), WorkItem("02", "2")])
 
     def test_write_subcohort_over_executor(
         self, workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
     ):
         """Test that write_subcohort takes precedence over the executor."""
         workflow.executor = DummyExecutor()
+        spy_execute = mocker.spy(workflow.executor, "execute")
         workflow.write_subcohort = "list.tsv"
         mocked_write = mocker.patch.object(workflow, "_write_subcohort_to_file")
 
         workflow._handle_execution_strategy([("01", "1")])
 
         mocked_write.assert_called_once()
-        assert workflow.executor.items is None
+        spy_execute.assert_not_called()
 
 
 class TestRunWithExecutor:
@@ -1421,14 +1419,18 @@ class TestRunWithExecutor:
 
     @pytest.mark.no_xdist
     def test_no_participants_sessions(
-        self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture
+        self,
+        workflow: PipelineWorkflow,
+        caplog: pytest.LogCaptureFixture,
+        mocker: pytest_mock.MockFixture,
     ):
         """Test that empty input warns and skips the executor."""
         workflow.executor = DummyExecutor()
+        spy_execute = mocker.spy(workflow.executor, "execute")
 
         workflow._run_with_executor([])
 
-        assert workflow.executor.items is None  # execute() not called
+        spy_execute.assert_not_called()
         assert str(workflow.study.layout.fpath_curation_status) in caplog.text
         assert "No participants or sessions to run" in caplog.text
         assert workflow.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN

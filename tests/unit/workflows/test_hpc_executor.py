@@ -4,6 +4,7 @@ import dataclasses
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 import pytest_mock
@@ -61,7 +62,7 @@ def executor(workflow: SimpleNamespace) -> HPCExecutor:
 
 
 @pytest.fixture(scope="function")
-def mocked_hpc_runner(mocker: pytest_mock.MockFixture):
+def mocked_hpc_runner(mocker: pytest_mock.MockFixture) -> MagicMock:
     """Patch the HPCRunner class used by the executor."""
     return mocker.patch("nipoppy.workflows.hpc_executor.HPCRunner").return_value
 
@@ -97,15 +98,13 @@ class TestLoadHpcConfig:
         fpath_hpc_config.write_text(json.dumps(hpc_config_data))
         workflow.pipeline_step_config.HPC_CONFIG_FILE = fpath_hpc_config.name
         workflow.dpath_pipeline_bundle = tmp_path
-        workflow.process_template_json = mocker.MagicMock(
-            side_effect=lambda template_json, **kwargs: template_json
-        )
+        spy_process_template_json = mocker.spy(workflow, "process_template_json")
 
         hpc_config = executor._load_hpc_config()
 
         assert hpc_config == HpcConfig(**hpc_config_data)
         # make sure substitutions are processed
-        workflow.process_template_json.assert_called_once_with(hpc_config_data)
+        spy_process_template_json.assert_called_once_with(hpc_config_data)
 
     def test_no_file(self, executor: HPCExecutor):
         """Test that an empty HpcConfig is returned when no HPC config file is set."""
@@ -128,7 +127,7 @@ class TestExecute:
         self,
         executor: HPCExecutor,
         workflow: SimpleNamespace,
-        mocked_hpc_runner,
+        mocked_hpc_runner: MagicMock,
         mocker: pytest_mock.MockFixture,
     ):
         """Test that jobs are submitted with the workflow's commands and paths."""
@@ -187,7 +186,7 @@ class TestExecute:
         expected_level: str,
         expected_message: str,
         executor: HPCExecutor,
-        mocked_hpc_runner,
+        mocked_hpc_runner: MagicMock,
         caplog: pytest.LogCaptureFixture,
     ):
         """Test SUCCESS / PARTIAL_SUCCESS / FAILURE depending on jobs submitted."""
@@ -204,7 +203,7 @@ class TestExecute:
             for record in caplog.records
         )
 
-    def test_empty(self, executor: HPCExecutor, mocked_hpc_runner):
+    def test_empty(self, executor: HPCExecutor, mocked_hpc_runner: MagicMock):
         """Test that no items returns NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, no submit."""
         result = executor.execute([])
 
