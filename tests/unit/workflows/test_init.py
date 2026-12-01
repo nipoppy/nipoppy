@@ -533,6 +533,20 @@ def test_init_bids_dry_run(workflow: InitWorkflow, fake_bids_root: Path):
     assert not dpath_root.exists()
 
 
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_run_records_location(
+    workflow: InitWorkflow, mocker: pytest_mock.MockerFixture, dry_run: bool
+):
+    """Record the location with the dry run label."""
+    handler = mocker.Mock()
+    mocker.patch("nipoppy.workflows.base.get_telemetry_handler", return_value=handler)
+    workflow.dry_run = dry_run
+
+    workflow.run()
+
+    handler.record_location_async.assert_called_once_with(dry_run=dry_run)
+
+
 @pytest.mark.no_xdist
 def test_manifest_from_bids_dataset_no_sessions(
     workflow: InitWorkflow,

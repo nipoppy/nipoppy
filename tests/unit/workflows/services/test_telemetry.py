@@ -197,13 +197,14 @@ class TestCommandCompletion:
         "return_code",
         [ReturnCode.SUCCESS, ReturnCode.UNKNOWN_FAILURE],
     )
-    def test_status_mapping(self, return_code):
+    @pytest.mark.parametrize("dry_run", [True, False])
+    def test_status_mapping(self, return_code, dry_run):
         """A finished command is counted with its name, status and return code."""
         reader = InMemoryMetricReader()
         handler = _TelemetryHandler(metric_reader=reader)
         handler.initialize()
 
-        handler.record_command_completion("run", return_code)
+        handler.record_command_completion("run", return_code, dry_run=dry_run)
 
         points = _data_points(reader, "commands.completed")
         assert len(points) == 1
@@ -211,6 +212,7 @@ class TestCommandCompletion:
         assert points[0].attributes["command"] == "run"
         assert points[0].attributes["status"] == return_code.name
         assert points[0].attributes["return_code"] == str(return_code.value)
+        assert points[0].attributes["dry_run"] == str(dry_run).lower()
 
     def test_does_not_raise_when_recording_fails(self, monkeypatch):
         """A failure while counting a command does not reach the user."""
@@ -227,7 +229,8 @@ class TestCommandCompletion:
 class TestLocation:
     """Recording the user's country in the background."""
 
-    def test_record_location_uses_country_lookup(self, monkeypatch):
+    @pytest.mark.parametrize("dry_run", [True, False])
+    def test_record_location_uses_country_lookup(self, monkeypatch, dry_run):
         """The country from the lookup is recorded."""
         reader = InMemoryMetricReader()
         handler = _TelemetryHandler(metric_reader=reader)
@@ -237,13 +240,14 @@ class TestLocation:
             "nipoppy.workflows.services.telemetry._get_user_country",
             lambda timeout=None: "CA",
         )
-        handler.record_location_async()
+        handler.record_location_async(dry_run=dry_run)
         handler._location_thread.join(timeout=5)
 
         points = _data_points(reader, "location.by_country")
         assert len(points) == 1
         assert points[0].value == 1
         assert len(points[0].attributes["country"]) == 2
+        assert points[0].attributes["dry_run"] == str(dry_run).lower()
 
     def test_does_not_raise_when_lookup_fails(self, monkeypatch):
         """If the lookup fails, nothing is recorded and no error is raised."""

@@ -192,8 +192,7 @@ class BaseWorkflow(Base, ABC):
         logger.debug(self)
         if self.dry_run:
             logger.info("Doing a dry run")
-        else:
-            self._telemetry = get_telemetry_handler()
+        self._telemetry = get_telemetry_handler()
 
     @abstractmethod
     def run_main(self):
@@ -216,7 +215,9 @@ class BaseWorkflow(Base, ABC):
             if sys.exc_info()[0] is not None and return_code == ReturnCode.SUCCESS:
                 return_code = ReturnCode.UNKNOWN_FAILURE
             if self._telemetry is not None:
-                self._telemetry.record_command_completion(self.name, return_code)
+                self._telemetry.record_command_completion(
+                    self.name, return_code, dry_run=self.dry_run
+                )
 
 
 class BaseDatasetWorkflow(BaseWorkflow, ABC):

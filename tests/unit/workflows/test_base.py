@@ -5,7 +5,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import pytest_mock
 
+from nipoppy.exceptions import ReturnCode
 from nipoppy.workflows.base import BaseWorkflow, LogPrefix, _log_command, _run_command
 
 
@@ -102,3 +104,18 @@ def test_run_command_quiet(caplog: pytest.LogCaptureFixture):
     _run_command(["echo", message], quiet=True)
     assert LogPrefix.RUN not in caplog.text
     assert message in caplog.text
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_run_records_telemetry(
+    workflow: BaseWorkflow, mocker: pytest_mock.MockerFixture, dry_run: bool
+):
+    handler = mocker.Mock()
+    mocker.patch("nipoppy.workflows.base.get_telemetry_handler", return_value=handler)
+    workflow.dry_run = dry_run
+
+    workflow.run()
+
+    handler.record_command_completion.assert_called_once_with(
+        "my_workflow", ReturnCode.SUCCESS, dry_run=dry_run
+    )
