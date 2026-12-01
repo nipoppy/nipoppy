@@ -71,7 +71,6 @@ class _TelemetryHandler:
         service_version: str = PROGRAM_VERSION,
         otlp_endpoint: str = TELEMETRY_ENDPOINT,
         export_interval_millis: int = TELEMETRY_MAX_EXPORT_INTERVAL_MILLIS,
-        metric_reader: MetricReader | None = None,
     ) -> None:
         """Create a telemetry handler.
 
@@ -87,15 +86,11 @@ class _TelemetryHandler:
             Export frequency in milliseconds, capped at
             `nipoppy.env.TELEMETRY_MAX_EXPORT_INTERVAL_MILLIS`
             (default: `TELEMETRY_MAX_EXPORT_INTERVAL_MILLIS`).
-        metric_reader : opentelemetry MetricReader, optional
-            Pre-built reader to use instead of the default OTLP/HTTP exporter.
-            Primarily for testing.
         """
         self.service_name = service_name
         self.service_version = service_version
         self.otlp_endpoint = otlp_endpoint
         self.export_interval_millis = export_interval_millis
-        self.metric_reader = metric_reader
 
         self.provider: MeterProvider | None = None
         self.metrics: MetricInstruments | None = None
@@ -137,7 +132,7 @@ class _TelemetryHandler:
                 }
             )
 
-            reader = self.metric_reader or self.build_default_reader()
+            reader = self.build_reader()
 
             self.provider = MeterProvider(
                 resource=resource,
@@ -167,7 +162,7 @@ class _TelemetryHandler:
             )
             return False
 
-    def build_default_reader(self) -> MetricReader:
+    def build_reader(self) -> MetricReader:
         """Build the default OTLP/HTTP exporting reader."""
         otlp_endpoint = self.otlp_endpoint
 
