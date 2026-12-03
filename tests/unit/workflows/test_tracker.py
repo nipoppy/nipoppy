@@ -454,7 +454,7 @@ class TestRunMainSummary:
         self, tracker: PipelineTracker, mocker: pytest_mock.MockFixture
     ):
         """Test that run_main prints the processing status summary table."""
-        mocker.patch("nipoppy.workflows.pipeline.BasePipelineWorkflow.run_main")
+        mocker.patch("nipoppy.workflows.tracker.BasePipelineWorkflow.run_main")
         mocked_print = mocker.patch("nipoppy.workflows.tracker.CONSOLE_STDOUT").print
         tracker.processing_status_table = ProcessingStatusTable().add_or_update_records(
             [_make_record("01", "1", STATUS_SUCCESS)]
@@ -485,7 +485,7 @@ class TestRunMainSummary:
         mocker: pytest_mock.MockFixture,
     ):
         """Test that no summary table is printed on dry run or empty results."""
-        mocker.patch("nipoppy.workflows.pipeline.BasePipelineWorkflow.run_main")
+        mocker.patch("nipoppy.workflows.tracker.BasePipelineWorkflow.run_main")
         mocked_print = mocker.patch("nipoppy.workflows.tracker.CONSOLE_STDOUT").print
         tracker.dry_run = dry_run
         tracker.run_single_results = records
@@ -511,7 +511,7 @@ class TestRunMainSummary:
         caplog: pytest.LogCaptureFixture,
     ):
         """Test that a warning is logged when a SUCCESS status is lost."""
-        mocker.patch("nipoppy.workflows.pipeline.BasePipelineWorkflow.run_main")
+        mocker.patch("nipoppy.workflows.tracker.BasePipelineWorkflow.run_main")
         tracker.processing_status_table = ProcessingStatusTable().add_or_update_records(
             [_make_record("01", "1", old_status)]
         )
