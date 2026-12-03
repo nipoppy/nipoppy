@@ -705,7 +705,7 @@ def test_get_pipeline_config_missing(
         / dname_pipelines
         / f"{pipeline_name}-{pipeline_version}"
     )
-    with pytest.raises(FileOperationError, match="Pipeline config file not found at"):
+    with pytest.raises(FileOperationError, match="File not found: .*/config.json"):
         workflow._get_pipeline_config(
             dpath_pipeline_bundle,
             pipeline_name=pipeline_name,
