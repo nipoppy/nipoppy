@@ -1,0 +1,58 @@
+---
+name: Build documentation
+
+on:
+  pull_request:
+    branches: ['main']
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+
+permissions:
+  contents: read
+
+env:
+  # Keep in sync with .readthedocs.yaml
+  PYTHON_VERSION: "3.14"
+
+jobs:
+  build-docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Skip duplicate doc build on pull requests
+        if: github.event_name == 'pull_request'
+        run: echo "Docs are built by Read the Docs on pull requests; full Sphinx build runs on merge_group."
+
+      # Keep `if: github.event_name != 'pull_request'` on every build step below
+      # so pull requests do not duplicate Read the Docs builds.
+      - uses: actions/checkout@v7
+        if: github.event_name != 'pull_request'
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        if: github.event_name != 'pull_request'
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          activate-environment: true
+
+      - name: Install package with doc dependencies
+        if: github.event_name != 'pull_request'
+        run: uv sync --no-dev --group doc
+
+      - name: Generate JSON schemas and template configs for docs
+        if: github.event_name != 'pull_request'
+        run: |
+          python docs/scripts/pydantic_to_jsonschema.py
+          python docs/scripts/process_template_json5_configs.py
+
+      - name: Build HTML documentation
+        if: github.event_name != 'pull_request'
+        env:
+          NIPOPPY_RELEASES_PAT: ${{ github.repository == 'nipoppy/nipoppy' && secrets.GITHUB_TOKEN || '' }}
+        run: python -m sphinx -b html -W --keep-going docs/source/ docs/build/html
