@@ -1,4 +1,4 @@
-"""HPC runner service."""
+"""HPC job submission service."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 logger = get_logger()
 
 
-class HPCRunner:
+class HPCSubmitter:
     """Class for submitting HPC jobs via PySQA."""
 
     # PySQA artefacts, relative to the job's working directory
@@ -119,7 +119,9 @@ class HPCRunner:
         """
         Submit a job to the HPC scheduler.
 
-        If the number of commands provided exceeds the queue capacity or `queue_limit`, only the first N commands (in order) are submitted, where N is the number of available queue slots, and N is returned.
+        If the number of commands exceeds the available queue slots (see
+        `queue_limit`), only the first N commands (in order) are submitted, where N
+        is the number of available slots, and N is returned.
 
         Parameters
         ----------

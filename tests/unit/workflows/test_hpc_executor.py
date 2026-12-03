@@ -61,9 +61,9 @@ def executor(workflow: SimpleNamespace) -> HPCExecutor:
 
 
 @pytest.fixture(scope="function")
-def mocked_hpc_runner(mocker: pytest_mock.MockFixture) -> MagicMock:
-    """Patch the HPCRunner class used by the executor."""
-    return mocker.patch("nipoppy.workflows.hpc_executor.HPCRunner").return_value
+def mocked_hpc_submitter(mocker: pytest_mock.MockFixture) -> MagicMock:
+    """Patch the HPCSubmitter class used by the executor."""
+    return mocker.patch("nipoppy.workflows.hpc_executor.HPCSubmitter").return_value
 
 
 class TestInit:
@@ -101,14 +101,16 @@ class TestLoadHpcConfig:
         assert executor._load_hpc_config() == HpcConfig()
 
 
-class TestBuildHpcRunner:
-    def test_build_hpc_runner(self, executor: HPCExecutor, workflow: SimpleNamespace):
-        """Test that HPCRunner is built from the workflow's paths and study config."""
-        hpc_runner = executor._build_hpc_runner(HpcConfig())
-        assert hpc_runner.hpc_cluster == "slurm"
-        assert hpc_runner.dpath_root == workflow.dpath_root
-        assert hpc_runner.dpath_hpc == workflow.study.layout.dpath_hpc
-        assert hpc_runner.preamble == ["module load x"]
+class TestBuildHpcSubmitter:
+    def test_build_hpc_submitter(
+        self, executor: HPCExecutor, workflow: SimpleNamespace
+    ):
+        """Test that HPCSubmitter is built from the workflow's paths and study config."""
+        hpc_submitter = executor._build_hpc_submitter(HpcConfig())
+        assert hpc_submitter.hpc_cluster == "slurm"
+        assert hpc_submitter.dpath_root == workflow.dpath_root
+        assert hpc_submitter.dpath_hpc == workflow.study.layout.dpath_hpc
+        assert hpc_submitter.preamble == ["module load x"]
 
 
 class TestExecute:
@@ -116,11 +118,11 @@ class TestExecute:
         self,
         executor: HPCExecutor,
         workflow: SimpleNamespace,
-        mocked_hpc_runner: MagicMock,
+        mocked_hpc_submitter: MagicMock,
         mocker: pytest_mock.MockFixture,
     ):
         """Test that jobs are submitted with the workflow's commands and paths."""
-        mocked_hpc_runner.submit.return_value = 2
+        mocked_hpc_submitter.submit.return_value = 2
 
         items = [
             WorkItem("participant1", "session1"),
@@ -128,7 +130,7 @@ class TestExecute:
         ]
         result = executor.execute(items)
 
-        mocked_hpc_runner.submit.assert_called_once_with(
+        mocked_hpc_submitter.submit.assert_called_once_with(
             job_name=get_pipeline_tag(
                 workflow.pipeline_name,
                 workflow.pipeline_version,
@@ -174,11 +176,11 @@ class TestExecute:
         expected_level: str,
         expected_message: str,
         executor: HPCExecutor,
-        mocked_hpc_runner: MagicMock,
+        mocked_hpc_submitter: MagicMock,
         caplog: pytest.LogCaptureFixture,
     ):
         """Test SUCCESS / PARTIAL_SUCCESS / FAILURE depending on jobs submitted."""
-        mocked_hpc_runner.submit.return_value = n_submitted
+        mocked_hpc_submitter.submit.return_value = n_submitted
 
         items = [WorkItem("p1", "s1"), WorkItem("p2", "s2"), WorkItem("p3", "s3")]
         result = executor.execute(items)
@@ -195,22 +197,22 @@ class TestExecute:
             for record in caplog.records
         )
 
-    def test_empty(self, executor: HPCExecutor, mocked_hpc_runner: MagicMock):
+    def test_empty(self, executor: HPCExecutor, mocked_hpc_submitter: MagicMock):
         """Test that no items returns NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, no submit."""
         result = executor.execute([])
 
         assert result.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
         assert result.successes == {}
         assert result.failures == {}
-        mocked_hpc_runner.submit.assert_not_called()
+        mocked_hpc_submitter.submit.assert_not_called()
 
     def test_keeps_input_order(
         self,
         executor: HPCExecutor,
-        mocked_hpc_runner: MagicMock,
+        mocked_hpc_submitter: MagicMock,
     ):
         """Test that successes and failures keep the order of the input items."""
-        mocked_hpc_runner.submit.return_value = 2
+        mocked_hpc_submitter.submit.return_value = 2
         items = [WorkItem("p3", "s1"), WorkItem("p1", "s1"), WorkItem("p2", "s1")]
 
         result = executor.execute(items)

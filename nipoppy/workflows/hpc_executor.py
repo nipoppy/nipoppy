@@ -12,7 +12,7 @@ from nipoppy.logger import get_logger
 from nipoppy.utils.utils import get_pipeline_tag, load_json
 from nipoppy.workflows.executor import Executor, ExecutorResult, WorkItem
 from nipoppy.workflows.runner import Runner
-from nipoppy.workflows.services.hpc import HPCRunner
+from nipoppy.workflows.services.hpc import HPCSubmitter
 
 logger = get_logger()
 
@@ -63,10 +63,10 @@ class HPCExecutor(Executor[SubmissionStatus]):
             )
         return HpcConfig(**data)
 
-    def _build_hpc_runner(self, hpc_config: HpcConfig) -> HPCRunner:
-        """Build the HPC runner service."""
+    def _build_hpc_submitter(self, hpc_config: HpcConfig) -> HPCSubmitter:
+        """Build the HPC submitter."""
         workflow = self.workflow
-        return HPCRunner(
+        return HPCSubmitter(
             hpc_cluster=self.hpc_cluster,
             hpc_config=hpc_config,
             dpath_root=workflow.dpath_root,
@@ -102,8 +102,8 @@ class HPCExecutor(Executor[SubmissionStatus]):
             session_id=workflow.session_id,
         )
 
-        hpc_runner = self._build_hpc_runner(self._load_hpc_config())
-        n_submitted = hpc_runner.submit(
+        hpc_submitter = self._build_hpc_submitter(self._load_hpc_config())
+        n_submitted = hpc_submitter.submit(
             job_name=job_name,
             job_array_commands=job_array_commands,
             participant_ids=participant_ids,
