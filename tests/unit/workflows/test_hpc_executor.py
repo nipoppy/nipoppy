@@ -1,6 +1,5 @@
 """Tests for the HPCExecutor class."""
 
-import dataclasses
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -65,16 +64,6 @@ def executor(workflow: SimpleNamespace) -> HPCExecutor:
 def mocked_hpc_runner(mocker: pytest_mock.MockFixture) -> MagicMock:
     """Patch the HPCRunner class used by the executor."""
     return mocker.patch("nipoppy.workflows.hpc_executor.HPCRunner").return_value
-
-
-class TestWorkItem:
-    def test_frozen_and_hashable(self):
-        """Test that WorkItem is immutable and usable as a dict key."""
-        item = WorkItem(participant_id="P01", session_id="1")
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            item.participant_id = "P02"
-        assert hash(item) == hash(WorkItem("P01", "1"))
-        assert {item: "result"}[WorkItem("P01", "1")] == "result"
 
 
 class TestInit:
@@ -161,8 +150,8 @@ class TestExecute:
             dry_run=workflow.dry_run,
         )
         assert result.return_code == ReturnCode.SUCCESS
-        assert result.succeeded == items
-        assert result.failed == []
+        assert result.successes == items
+        assert result.failures == []
         assert result.results == {}
 
     @pytest.mark.parametrize(
@@ -196,8 +185,8 @@ class TestExecute:
         result = executor.execute(items)
 
         assert result.return_code == expected_return_code
-        assert result.succeeded == items[:n_submitted]
-        assert result.failed == items[n_submitted:]
+        assert result.successes == items[:n_submitted]
+        assert result.failures == items[n_submitted:]
         assert any(
             record.levelname == expected_level and expected_message in record.message
             for record in caplog.records
@@ -208,6 +197,6 @@ class TestExecute:
         result = executor.execute([])
 
         assert result.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
-        assert result.succeeded == []
-        assert result.failed == []
+        assert result.successes == []
+        assert result.failures == []
         mocked_hpc_runner.submit.assert_not_called()

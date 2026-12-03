@@ -782,8 +782,8 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         result = self.executor.execute(
             [WorkItem(participant_id=p, session_id=s) for p, s in participants_sessions]
         )
-        self.n_success += len(result.succeeded)
-        self.n_total += len(result.succeeded) + len(result.failed)
+        self.n_success += len(result.successes)
+        self.n_total += len(result.successes) + len(result.failures)
         self.return_code = result.return_code
 
     def _run_locally(self, participants_sessions: list) -> None:

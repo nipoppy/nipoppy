@@ -1,37 +1,46 @@
 """Base Executor class."""
 
 from abc import ABC, abstractmethod
+from collections import namedtuple
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Generic, TypeVar
+from typing import Generic, TypeVar, final
 
-from nipoppy.exceptions import ReturnCode
+from nipoppy.exceptions import InvalidArgumentError, ReturnCode
 
-
-@dataclass(frozen=True)
-class WorkItem:
-    """A participant-session pair to execute."""
-
-    participant_id: str | None
-    session_id: str | None
-
+WorkItem = namedtuple("WorkItem", ["participant_id", "session_id"])
 
 ResultT = TypeVar("ResultT")
 
 
-@dataclass
-class ExecutionResult(Generic[ResultT]):
-    """Outcome of executing a list of work items."""
+@dataclass(frozen=True)
+class ExecutorResult(Generic[ResultT]):
+    """Result of an execution."""
 
     return_code: ReturnCode
-    succeeded: list[WorkItem]
-    failed: list[WorkItem]
+    successes: list[WorkItem]
+    failures: list[WorkItem]
     results: dict[WorkItem, ResultT] = field(default_factory=dict)
 
 
 class Executor(ABC, Generic[ResultT]):
     """Abstract base class for executors."""
 
+    @final
+    def execute(self, items: Sequence[WorkItem]) -> ExecutorResult[ResultT]:
+        """Validate and execute a sequence of work items."""
+        if not isinstance(items, Sequence):
+            raise InvalidArgumentError(
+                f"{items=} ({type(items)}) is not an instance of collections.abc.Sequence."  # noqa: E501
+            )
+        invalid_items = [item for item in items if not isinstance(item, WorkItem)]
+        if invalid_items:
+            raise InvalidArgumentError(
+                f"All items must be instances of WorkItem, got: {invalid_items}"
+            )
+        return self._execute(items)
+
     @abstractmethod
-    def execute(self, items: list[WorkItem]) -> ExecutionResult[ResultT]:
-        """Execute a list of work items."""
+    def _execute(self, items: Sequence[WorkItem]) -> ExecutorResult[ResultT]:
+        """Execute a sequence of validated work items."""
         raise NotImplementedError()

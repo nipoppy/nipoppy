@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import shlex
+from collections.abc import Sequence
 
 from nipoppy.config.hpc import HpcConfig
 from nipoppy.exceptions import ReturnCode
 from nipoppy.logger import get_logger
 from nipoppy.utils.utils import get_pipeline_tag, load_json
-from nipoppy.workflows.executor import ExecutionResult, Executor, WorkItem
+from nipoppy.workflows.executor import Executor, ExecutorResult, WorkItem
 from nipoppy.workflows.runner import Runner
 from nipoppy.workflows.services.hpc import HPCRunner
 
@@ -61,14 +62,12 @@ class HPCExecutor(Executor[None]):
             queue_limit=workflow.study.config.HPC_QUEUE_LIMIT,
         )
 
-    def execute(self, items: list[WorkItem]) -> ExecutionResult[None]:
+    def _execute(self, items: Sequence[WorkItem]) -> ExecutorResult[None]:
         """Submit the work items to the HPC cluster."""
         workflow = self.workflow
 
         if not items:
-            return ExecutionResult(
-                ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, [], []
-            )
+            return ExecutorResult(ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, [], [])
 
         # generate the list of nipoppy commands for a shell array
         job_array_commands = []
@@ -105,8 +104,8 @@ class HPCExecutor(Executor[None]):
         )
 
         # Not all jobs have necessarily been submitted.
-        successful = items[:n_submitted]
-        failed = items[n_submitted:]
+        successes = list(items[:n_submitted])
+        failures = list(items[n_submitted:])
 
         n_total = len(items)
         if n_submitted == 0:
@@ -122,4 +121,4 @@ class HPCExecutor(Executor[None]):
             return_code = ReturnCode.SUCCESS
             logger.success(f"Successfully submitted {n_submitted} HPC job(s)")
 
-        return ExecutionResult(return_code, successful, failed)
+        return ExecutorResult(return_code, successes, failures)

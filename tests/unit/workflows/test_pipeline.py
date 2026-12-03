@@ -38,7 +38,7 @@ from nipoppy.exceptions import (
     WorkflowError,
 )
 from nipoppy.logger import get_logger
-from nipoppy.workflows.executor import ExecutionResult, Executor, WorkItem
+from nipoppy.workflows.executor import Executor, ExecutorResult, WorkItem
 from nipoppy.workflows.hpc_executor import HPCExecutor
 from nipoppy.workflows.pipeline import (
     BasePipelineWorkflow,
@@ -1326,11 +1326,11 @@ class DummyExecutor(Executor[None]):
         self.return_code = return_code
         self.n_successful = n_successful
 
-    def execute(self, items):
+    def _execute(self, items):
         """Report the configured result."""
         items = list(items)
         n = len(items) if self.n_successful is None else self.n_successful
-        return ExecutionResult(self.return_code, items[:n], items[n:])
+        return ExecutorResult(self.return_code, items[:n], items[n:])
 
 
 def test_init_hpc_write_subcohort():
