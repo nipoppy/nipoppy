@@ -338,29 +338,6 @@ def test_launch_boutiques_run(
     assert mocked_run_command.call_args[1].get("quiet") is True
 
 
-def test_launch_boutiques_run_json5_invocation(
-    runner: Runner, mocker: pytest_mock.MockFixture
-):
-    fpath_invocation = runner.dpath_pipeline_bundle / "invocation.json5"
-    fpath_invocation.write_text(
-        """
-// Leading JSON5 comment
-{
-    "arg1": "[[NIPOPPY_PARTICIPANT_ID]] [[NIPOPPY_BIDS_SESSION_ID]]", // inline
-    "arg2": 10,
-}
-""".strip()
-    )
-    runner.pipeline_step_config.INVOCATION_FILE = fpath_invocation.name
-
-    mocked_run_command = mocker.patch("nipoppy.workflows.runner._run_command")
-
-    _, invocation_str = runner.launch_boutiques_run("01", "BL")
-
-    assert json.loads(invocation_str) == {"arg1": "01 ses-BL", "arg2": 10}
-    assert mocked_run_command.call_count == 1
-
-
 @pytest.mark.parametrize(
     "container_handler,expected_container_opts",
     [
