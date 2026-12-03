@@ -4,6 +4,7 @@ import tarfile
 from collections.abc import Iterable
 from pathlib import Path
 
+import pandas as pd
 from rich import box
 from rich.table import Table
 
@@ -170,15 +171,61 @@ class PipelineTracker(BasePipelineWorkflow):
         }
         return processing_status_record
 
+    def _get_pipeline_statuses(self) -> pd.Series:
+        """Get processing statuses for the current pipeline step."""
+        key_cols = [
+            ProcessingStatusTable.col_participant_id,
+            ProcessingStatusTable.col_session_id,
+        ]
+        subset = self.processing_status_table.loc[
+            (
+                self.processing_status_table[ProcessingStatusTable.col_pipeline_name]
+                == self.pipeline_name
+            )
+            & (
+                self.processing_status_table[ProcessingStatusTable.col_pipeline_version]
+                == self.pipeline_version
+            )
+            & (
+                self.processing_status_table[ProcessingStatusTable.col_pipeline_step]
+                == self.pipeline_step
+            )
+        ]
+        return subset.set_index(key_cols)[ProcessingStatusTable.col_status]
+
+    @staticmethod
+    def summarize_changes(
+        old_statuses: pd.Series, new_statuses: pd.Series
+    ) -> tuple[pd.DataFrame, int]:
+        """Summarize total and newly tracked statuses, and count lost successes."""
+        if old_statuses.index.names != new_statuses.index.names:
+            raise ValueError(
+                "old_statuses and new_statuses must have the same index names, "
+                f"got {old_statuses.index.names} and {new_statuses.index.names}"
+            )
+
+        old_aligned = old_statuses.reindex(new_statuses.index)
+        summary = (
+            pd.DataFrame(
+                {
+                    "total": new_statuses.value_counts(),
+                    "new": new_statuses[old_aligned.isna()].value_counts(),
+                }
+            )
+            .fillna(0)
+            .astype(int)
+            .sort_index()
+        )
+        n_lost_success = int(
+            (
+                (old_aligned == ProcessingStatusTable.status_success)
+                & (new_statuses != ProcessingStatusTable.status_success)
+            ).sum()
+        )
+        return summary, n_lost_success
+
     def _update_status_file(self):
         """Update the processing status file."""
-        # count before updating since add_or_update_records modifies the table
-        change_counts = self.processing_status_table.get_status_changes(
-            self.run_single_results,
-            pipeline_name=self.pipeline_name,
-            pipeline_version=self.pipeline_version,
-            pipeline_step=self.pipeline_step,
-        )
         self.processing_status_table = (
             self.processing_status_table.add_or_update_records(self.run_single_results)
         )
@@ -190,41 +237,34 @@ class PipelineTracker(BasePipelineWorkflow):
             self.study.layout.fpath_processing_status,
             dry_run=self.dry_run,
         )
+
+    def run_main(self):
+        """Run the tracker workflow."""
+        super().run_main()
+        old_statuses = self._get_pipeline_statuses()
+        self._update_status_file()
         if self.dry_run:
             return
 
-        status_counts = self.processing_status_table.get_status_counts(
-            pipeline_name=self.pipeline_name,
-            pipeline_version=self.pipeline_version,
-            pipeline_step=self.pipeline_step,
-        )
-        if status_counts:
+        new_statuses = self._get_pipeline_statuses()
+        summary, n_lost_success = self.summarize_changes(old_statuses, new_statuses)
+        if not summary.empty:
             summary_table = Table(
                 title="Processing status summary", box=box.MINIMAL_DOUBLE_HEAD
             )
             summary_table.add_column("Status")
             summary_table.add_column("Total", justify="right")
             summary_table.add_column("New", justify="right")
-            for status in sorted(status_counts):
+            for status, row in summary.iterrows():
                 summary_table.add_row(
-                    status,
-                    str(status_counts[status]),
-                    str(change_counts[(None, status)]),
+                    str(status),
+                    str(row["total"]),
+                    str(row["new"]),
                 )
             CONSOLE_STDOUT.print(summary_table)
 
-        n_lost_success = sum(
-            count
-            for (old_status, _), count in change_counts.items()
-            if old_status == ProcessingStatusTable.status_success
-        )
         if n_lost_success > 0:
             logger.warning(
                 f"{n_lost_success} participant-session(s) changed from "
                 f"{ProcessingStatusTable.status_success} to another status"
             )
-
-    def run_main(self):
-        """Run the tracker workflow."""
-        super().run_main()
-        self._update_status_file()
