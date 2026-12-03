@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Sequence
+from enum import Enum
 
 from nipoppy.config.hpc import HpcConfig
 from nipoppy.exceptions import ReturnCode
@@ -16,13 +17,25 @@ from nipoppy.workflows.services.hpc import HPCRunner
 logger = get_logger()
 
 
-class HPCExecutor(Executor[None]):
+class SubmissionStatus(str, Enum):
+    """HPC job submission status of a work item."""
+
+    SUBMITTED = "submitted"
+    NOT_SUBMITTED = "not_submitted"
+    """Not submitted because the HPC queue limit was reached."""
+
+
+class HPCExecutor(Executor[SubmissionStatus]):
     """Submit work items as an array job to an HPC cluster.
 
     The workflow's attributes are read lazily in ``execute()``, so they are only
     valid after the workflow's ``run_setup``. The executor reads the pipeline
     config, bundle path, Boutiques template processing and the CLI command
     (``generate_cli_command``) from the workflow.
+
+    The result's ``successes`` map the items whose job was submitted to
+    ``SubmissionStatus.SUBMITTED``, and its ``failures`` map the remaining items to
+    ``SubmissionStatus.NOT_SUBMITTED``.
 
     The workflow's ``__init__`` rejects the combination of an HPC executor with
     ``write_subcohort``, so the executor is never used when a subcohort is written.
@@ -62,12 +75,12 @@ class HPCExecutor(Executor[None]):
             queue_limit=workflow.study.config.HPC_QUEUE_LIMIT,
         )
 
-    def _execute(self, items: Sequence[WorkItem]) -> ExecutorResult[None]:
+    def _execute(self, items: Sequence[WorkItem]) -> ExecutorResult[SubmissionStatus]:
         """Submit the work items to the HPC cluster."""
         workflow = self.workflow
 
         if not items:
-            return ExecutorResult(ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, [], [])
+            return ExecutorResult(ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, {}, {})
 
         # generate the list of nipoppy commands for a shell array
         job_array_commands = []
@@ -104,8 +117,8 @@ class HPCExecutor(Executor[None]):
         )
 
         # Not all jobs have necessarily been submitted.
-        successes = list(items[:n_submitted])
-        failures = list(items[n_submitted:])
+        successes = dict.fromkeys(items[:n_submitted], SubmissionStatus.SUBMITTED)
+        failures = dict.fromkeys(items[n_submitted:], SubmissionStatus.NOT_SUBMITTED)
 
         n_total = len(items)
         if n_submitted == 0:

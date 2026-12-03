@@ -1330,7 +1330,9 @@ class DummyExecutor(Executor[None]):
         """Report the configured result."""
         items = list(items)
         n = len(items) if self.n_successful is None else self.n_successful
-        return ExecutorResult(self.return_code, items[:n], items[n:])
+        return ExecutorResult(
+            self.return_code, dict.fromkeys(items[:n]), dict.fromkeys(items[n:])
+        )
 
 
 def test_init_hpc_write_subcohort():

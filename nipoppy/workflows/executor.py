@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections import namedtuple
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Generic, TypeVar, final
 
 from nipoppy.exceptions import InvalidArgumentError, ReturnCode
@@ -15,12 +15,14 @@ ResultT = TypeVar("ResultT")
 
 @dataclass(frozen=True)
 class ExecutorResult(Generic[ResultT]):
-    """Result of an execution."""
+    """Result of an execution.
+
+    Work items are mapped to their result, split by whether they succeeded.
+    """
 
     return_code: ReturnCode
-    successes: list[WorkItem]
-    failures: list[WorkItem]
-    results: dict[WorkItem, ResultT] = field(default_factory=dict)
+    successes: dict[WorkItem, ResultT]
+    failures: dict[WorkItem, ResultT]
 
 
 class Executor(ABC, Generic[ResultT]):

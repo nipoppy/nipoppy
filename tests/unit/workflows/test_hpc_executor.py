@@ -12,7 +12,7 @@ from nipoppy.config.hpc import HpcConfig
 from nipoppy.exceptions import ReturnCode
 from nipoppy.utils.utils import get_pipeline_tag
 from nipoppy.workflows.executor import Executor, WorkItem
-from nipoppy.workflows.hpc_executor import HPCExecutor
+from nipoppy.workflows.hpc_executor import HPCExecutor, SubmissionStatus
 
 
 @pytest.fixture(scope="function")
@@ -150,9 +150,8 @@ class TestExecute:
             dry_run=workflow.dry_run,
         )
         assert result.return_code == ReturnCode.SUCCESS
-        assert result.successes == items
-        assert result.failures == []
-        assert result.results == {}
+        assert result.successes == dict.fromkeys(items, SubmissionStatus.SUBMITTED)
+        assert result.failures == {}
 
     @pytest.mark.parametrize(
         "n_submitted,expected_return_code,expected_level,expected_message",
@@ -185,8 +184,12 @@ class TestExecute:
         result = executor.execute(items)
 
         assert result.return_code == expected_return_code
-        assert result.successes == items[:n_submitted]
-        assert result.failures == items[n_submitted:]
+        assert result.successes == dict.fromkeys(
+            items[:n_submitted], SubmissionStatus.SUBMITTED
+        )
+        assert result.failures == dict.fromkeys(
+            items[n_submitted:], SubmissionStatus.NOT_SUBMITTED
+        )
         assert any(
             record.levelname == expected_level and expected_message in record.message
             for record in caplog.records
@@ -197,6 +200,20 @@ class TestExecute:
         result = executor.execute([])
 
         assert result.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
-        assert result.successes == []
-        assert result.failures == []
+        assert result.successes == {}
+        assert result.failures == {}
         mocked_hpc_runner.submit.assert_not_called()
+
+    def test_keeps_input_order(
+        self,
+        executor: HPCExecutor,
+        mocked_hpc_runner: MagicMock,
+    ):
+        """Test that successes and failures keep the order of the input items."""
+        mocked_hpc_runner.submit.return_value = 2
+        items = [WorkItem("p3", "s1"), WorkItem("p1", "s1"), WorkItem("p2", "s1")]
+
+        result = executor.execute(items)
+
+        assert list(result.successes) == items[:2]
+        assert list(result.failures) == items[2:]

@@ -16,8 +16,8 @@ class DummyExecutor(Executor[None]):
     def _execute(self, items: Sequence[WorkItem]) -> ExecutorResult[None]:
         return ExecutorResult(
             return_code=ReturnCode.SUCCESS,
-            successes=list(items),
-            failures=[],
+            successes=dict.fromkeys(items),
+            failures={},
         )
 
 
@@ -38,21 +38,9 @@ class TestWorkItem:
 
 
 class TestExecutorResult:
-    def test_results_default_empty(self):
-        """Test that results defaults to an empty dict."""
-        result = ExecutorResult(ReturnCode.SUCCESS, [], [])
-        assert result.results == {}
-
-    def test_results_not_shared(self):
-        """Test that the default results dict is not shared between instances."""
-        result1 = ExecutorResult(ReturnCode.SUCCESS, [], [])
-        result2 = ExecutorResult(ReturnCode.SUCCESS, [], [])
-        result1.results[WorkItem("01", "1")] = "output"
-        assert result2.results == {}
-
     def test_frozen(self):
         """Test that assigning to a field raises an error."""
-        result = ExecutorResult(ReturnCode.SUCCESS, [], [])
+        result = ExecutorResult(ReturnCode.SUCCESS, {}, {})
         with pytest.raises(dataclasses.FrozenInstanceError):
             result.return_code = ReturnCode.FAILURE
 
@@ -70,8 +58,8 @@ class TestExecute:
     def test_valid_items(self, items):
         """Test that valid items are passed through to _execute."""
         result = DummyExecutor().execute(items)
-        assert result.successes == list(items)
-        assert result.failures == []
+        assert result.successes == dict.fromkeys(items)
+        assert result.failures == {}
 
     def test_delegates_to_execute(self, mocker: pytest_mock.MockFixture):
         """Test that execute calls _execute with the validated items."""
