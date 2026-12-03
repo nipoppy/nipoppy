@@ -6,6 +6,8 @@
 version: 2
 
 # Set the OS, Python version and other tools you might need
+# Keep Python version, pre_build, install, and Sphinx build settings in sync
+# with .github/workflows/build_docs.yml
 build:
   os: ubuntu-22.04
   tools:
