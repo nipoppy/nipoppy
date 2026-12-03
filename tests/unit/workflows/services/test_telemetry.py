@@ -50,10 +50,10 @@ def _reset_telemetry_singleton():
 
 
 @pytest.fixture()
-def _offline_handler(monkeypatch):
+def _offline_handler(mocker: pytest_mock.MockerFixture):
     """Make the singleton's handler use an in-memory reader instead of the network."""
-    monkeypatch.setattr(
-        _TelemetryHandler, "build_default_reader", lambda self: InMemoryMetricReader()
+    mocker.patch.object(
+        _TelemetryHandler, "build_default_reader", side_effect=InMemoryMetricReader
     )
 
 
@@ -212,55 +212,65 @@ class TestCommandCompletion:
         assert points[0].attributes["status"] == return_code.name
         assert points[0].attributes["return_code"] == str(return_code.value)
 
-    def test_does_not_raise_when_recording_fails(self, monkeypatch):
+    def test_does_not_raise_when_recording_fails(
+        self, mocker: pytest_mock.MockerFixture
+    ):
         """A failure while counting a command does not reach the user."""
         handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
         handler.initialize()
-        monkeypatch.setattr(
+        mocked_add = mocker.patch.object(
             handler.metrics.commands_completed,
             "add",
-            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")),
+            side_effect=RuntimeError("boom"),
         )
         handler.record_command_completion("run", ReturnCode.SUCCESS)
+
+        mocked_add.assert_called_once()
 
 
 class TestLocation:
     """Recording the user's country in the background."""
 
-    def test_record_location_uses_country_lookup(self, monkeypatch):
+    def test_record_location_uses_country_lookup(
+        self, mocker: pytest_mock.MockerFixture
+    ):
         """The country from the lookup is recorded."""
         reader = InMemoryMetricReader()
         handler = _TelemetryHandler(metric_reader=reader)
         handler.initialize()
 
-        monkeypatch.setattr(
+        mocked_get_user_country = mocker.patch(
             "nipoppy.workflows.services.telemetry._get_user_country",
-            lambda timeout=None: "CA",
+            return_value="CA",
         )
         handler.record_location_async()
         handler._location_thread.join(timeout=5)
 
+        mocked_get_user_country.assert_called_once()
         points = _data_points(reader, "location.by_country")
         assert len(points) == 1
         assert points[0].value == 1
         assert len(points[0].attributes["country"]) == 2
 
-    def test_does_not_raise_when_lookup_fails(self, monkeypatch):
+    def test_does_not_raise_when_lookup_fails(self, mocker: pytest_mock.MockerFixture):
         """If the lookup fails, nothing is recorded and no error is raised."""
         reader = InMemoryMetricReader()
         handler = _TelemetryHandler(metric_reader=reader)
         handler.initialize()
 
-        monkeypatch.setattr(
+        mocked_get_user_country = mocker.patch(
             "nipoppy.workflows.services.telemetry._get_user_country",
-            lambda timeout=None: (_ for _ in ()).throw(RuntimeError("network down")),
+            side_effect=RuntimeError("network down"),
         )
         handler.record_location_async()
         handler._location_thread.join(timeout=5)
 
+        mocked_get_user_country.assert_called_once()
         assert _data_points(reader, "location.by_country") == []
 
-    def test_record_location_async_returns_before_lookup_completes(self, monkeypatch):
+    def test_record_location_async_returns_before_lookup_completes(
+        self, mocker: pytest_mock.MockerFixture
+    ):
         """The call returns while the lookup is still running."""
         handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
         handler.initialize()
@@ -272,8 +282,9 @@ class TestLocation:
             release.wait(timeout=5)
             return "CA"
 
-        monkeypatch.setattr(
-            "nipoppy.workflows.services.telemetry._get_user_country", _blocking_lookup
+        mocked_get_user_country = mocker.patch(
+            "nipoppy.workflows.services.telemetry._get_user_country",
+            side_effect=_blocking_lookup,
         )
         handler.record_location_async()
 
@@ -283,6 +294,7 @@ class TestLocation:
         release.set()
         handler._location_thread.join(timeout=5)
         assert not handler._location_thread.is_alive()
+        mocked_get_user_country.assert_called_once()
 
 
 class TestShutdown:
