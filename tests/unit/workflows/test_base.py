@@ -101,44 +101,35 @@ class TestRun:
 
         assert workflow.return_code == return_code
 
-    def test_log_validation_error_hint(
+    @pytest.mark.parametrize(
+        "exception,expected_hint",
+        [
+            (NipoppyError(hint=""), ""),
+            (NipoppyError(hint="This is a hint."), "This is a hint."),
+            (MyCustomException(), MyCustomException.default_hint),
+            (MyCustomException(hint="Custom hint."), "Custom hint."),
+            (
+                ValidationError("Error title", []),
+                "Review your configuration fields and value types.",
+            ),
+        ],
+    )
+    def test_log_exception_hint(
         self,
+        exception: Exception,
+        expected_hint: str,
         workflow: BaseWorkflow,
         mocker: pytest_mock.MockerFixture,
         caplog: pytest.LogCaptureFixture,
     ):
-        """ValidationError should emit a troubleshooting hint."""
-        mocker.patch.object(
-            workflow, "run_main", side_effect=ValidationError("Error title", [])
-        )
-        with pytest.raises(ValidationError):
+        """Known exceptions with a hint should emit a troubleshooting log."""
+        mocker.patch.object(workflow, "run_main", side_effect=exception)
+        with pytest.raises(type(exception)):
             workflow.run()
 
         assert any(
-            "Troubleshooting: Review your configuration fields and value types."
-            in record.message
+            f"Troubleshooting: {expected_hint}" in record.message
             for record in caplog.records
-        )
-
-    @pytest.mark.parametrize("hint", ["", "This is a hint."])
-    def test_log_exception_custom_hint(
-        self,
-        hint,
-        workflow: BaseWorkflow,
-        mocker: pytest_mock.MockerFixture,
-        caplog: pytest.LogCaptureFixture,
-    ):
-        """Known NipoppyError should emit custom hint when provided."""
-        mocker.patch.object(
-            workflow,
-            "run_main",
-            side_effect=NipoppyError("Invalid project config", hint=hint),
-        )
-        with pytest.raises(NipoppyError):
-            workflow.run()
-
-        assert any(
-            f"Troubleshooting: {hint}" in record.message for record in caplog.records
         )
 
     def test_log_exception_no_default_hint(
@@ -155,22 +146,6 @@ class TestRun:
         assert caplog.records
         assert not any(
             "Troubleshooting:" in record.message for record in caplog.records
-        )
-
-    def test_log_exception_default_hint(
-        self,
-        workflow: BaseWorkflow,
-        mocker: pytest_mock.MockerFixture,
-        caplog: pytest.LogCaptureFixture,
-    ):
-        """Known NipoppyError should emit default hint when none provided."""
-        mocker.patch.object(workflow, "run_main", side_effect=self.MyCustomException)
-        with pytest.raises(self.MyCustomException):
-            workflow.run()
-
-        assert any(
-            f"Troubleshooting: {self.MyCustomException.default_hint}" in record.message
-            for record in caplog.records
         )
 
     @pytest.mark.parametrize("exception", [Exception, RuntimeError])
