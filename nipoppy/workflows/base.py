@@ -253,7 +253,7 @@ class BaseWorkflow(Base, ABC):
                 self._telemetry.record_command_completion(
                     self.name, return_code, dry_run=self.dry_run
                 )
-  
+
     def run_and_exit(self):
         """Run the workflow and exit the process with its return code."""
         try:
