@@ -59,49 +59,70 @@ def workflow(tmp_path: Path):
     return workflow
 
 
-@pytest.mark.parametrize(
-    "dname_cwd,expect_full_path",
-    [
-        pytest.param("my_dataset", False, id="cwd_inside_study"),
-        pytest.param("outside_dataset", True, id="cwd_outside_study"),
-    ],
-)
+# (label in the log output, file name) for the files in the fixture's pipeline
+CONFIG_FILES = [
+    ("Config", "config.json"),
+    ("Descriptor", "descriptor1.json"),
+    ("Invocation", "invocation1.json"),
+    ("HPC config", "hpc1.json"),
+    ("Tracker config", "tracker1.json"),
+    ("PyBIDS ignore", "ignore1.json"),
+    ("Descriptor", "descriptor2.json"),
+    ("Invocation", "invocation2.json"),
+]
+
+
 @pytest.mark.no_xdist
 def test_run_all_config_files(
-    workflow: PipelineInfoWorkflow,
-    dname_cwd: str,
-    expect_full_path: bool,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    workflow: PipelineInfoWorkflow, caplog: pytest.LogCaptureFixture
 ):
     """Test that all file paths from all steps are shown, and only those set."""
-    (tmp_path / dname_cwd).mkdir(exist_ok=True)
-    monkeypatch.chdir(tmp_path / dname_cwd)
-    dpath_root = workflow.study.layout.dpath_root
     workflow.run()
 
     assert re.search("Step: .*step1", caplog.text)
     assert re.search("Step: .*step2", caplog.text)
-    for label, fname in [
-        ("Config", "config.json"),
-        ("Descriptor", "descriptor1.json"),
-        ("Invocation", "invocation1.json"),
-        ("HPC config", "hpc1.json"),
-        ("Tracker config", "tracker1.json"),
-        ("PyBIDS ignore", "ignore1.json"),
-        ("Descriptor", "descriptor2.json"),
-        ("Invocation", "invocation2.json"),
-    ]:
+    for label, fname in CONFIG_FILES:
         assert re.search(
             f"{label}: .*processing/my_pipeline-1.0.0/{fname}", caplog.text
         )
-        # the study path is only in the output if the paths are not shortened
-        assert (f"{label}: {dpath_root}" in caplog.text) is expect_full_path
     # only step1 sets these
     assert caplog.text.count("HPC config:") == 1
     assert caplog.text.count("Tracker config:") == 1
     assert caplog.text.count("PyBIDS ignore:") == 1
+
+
+@pytest.mark.no_xdist
+def test_run_absolute_paths(
+    workflow: PipelineInfoWorkflow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Test that paths are absolute if the working directory is outside the study."""
+    dpath_outside = tmp_path / "outside_dataset"
+    dpath_outside.mkdir()
+    monkeypatch.chdir(dpath_outside)
+
+    workflow.run()
+
+    for label, _ in CONFIG_FILES:
+        assert f"{label}: {workflow.study.layout.dpath_root}" in caplog.text
+
+
+@pytest.mark.no_xdist
+def test_run_relative_paths(
+    workflow: PipelineInfoWorkflow,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Test that paths are relative if the working directory is inside the study."""
+    monkeypatch.chdir(workflow.study.layout.dpath_root)
+
+    workflow.run()
+
+    for label, _ in CONFIG_FILES:
+        assert f"{label}: " in caplog.text
+        assert f"{label}: {workflow.study.layout.dpath_root}" not in caplog.text
 
 
 @pytest.mark.no_xdist
