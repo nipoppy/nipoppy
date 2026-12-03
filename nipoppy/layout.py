@@ -24,7 +24,7 @@ from nipoppy.env import (
     PipelineTypeEnum,
     StrOrPathLike,
 )
-from nipoppy.exceptions import FileOperationError, LayoutError
+from nipoppy.exceptions import LayoutError
 from nipoppy.utils.utils import FPATH_DEFAULT_LAYOUT, get_pipeline_tag, load_json
 
 
@@ -211,16 +211,12 @@ class DatasetLayout(Base):
 
         Raises
         ------
-        FileNotFoundError
+        FileOperationError
             If ``fpath_config`` does not exist.
         """
         # use the default layout if none is specified
         if fpath_config is None:
             fpath_config = FPATH_DEFAULT_LAYOUT
-
-        fpath_config = Path(fpath_config)
-        if not fpath_config.exists():
-            raise FileOperationError(f"Layout config file not found: {fpath_config}")
 
         # load the config
         config = LayoutConfig(**load_json(fpath_config))
