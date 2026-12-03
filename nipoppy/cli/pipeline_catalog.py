@@ -178,8 +178,7 @@ def pipeline_info(**params):
     from nipoppy.workflows.pipeline_store.info import PipelineInfoWorkflow
 
     params = dep_params(**params)
-    with exception_handler(PipelineInfoWorkflow(**params)) as workflow:
-        workflow.run()
+    PipelineInfoWorkflow(**params).run_and_exit()
 
 
 @pipeline.command("validate")
