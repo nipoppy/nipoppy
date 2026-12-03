@@ -261,13 +261,12 @@ def test_init(args):
 def test_init_n_jobs_but_no_joblib(
     tmp_path: Path,
     mocker: pytest_mock.MockFixture,
-    caplog: pytest.LogCaptureFixture,
     reimport_joblib,
 ):
     """Test that an error is raised when joblib is not installed and n_jobs > 1."""
     dpath_root = tmp_path / "my_dataset"
     mocker.patch("nipoppy.workflows.pipeline.JOBLIB_INSTALLED", False)
-    with pytest.raises(SystemExit):
+    with pytest.raises(WorkflowError) as exc_info:
         PipelineWorkflow(
             dpath_root=dpath_root,
             pipeline_name="my_pipeline",
@@ -275,17 +274,10 @@ def test_init_n_jobs_but_no_joblib(
             _skip_logfile=True,
         )
 
-    assert any(
-        [
-            record.levelname == "ERROR"
-            and (
-                "An additional dependency is required to enable local parallelization "
-                "with --n-jobs. Install it with: pip install nipoppy[parallel]"
-            )
-            in record.message
-            for record in caplog.records
-        ]
-    )
+    assert (
+        "An additional dependency is required to enable local parallelization "
+        "with --n-jobs. Install it with: pip install nipoppy[parallel]"
+    ) in str(exc_info.value)
 
 
 def test_init_hpc_write_subcohort():
@@ -503,6 +495,25 @@ def test_invocation(
     assert workflow.invocation == invocation
 
 
+def test_invocation_json5(tmp_path: Path, workflow: PipelineWorkflow):
+    fpath_invocation = tmp_path / "invocation.json5"
+    fpath_invocation.write_text(
+        """
+// Leading comment
+{
+  /* Block comment */
+  "key1": "val1", // Inline comment
+  "key2": "val2",
+}
+""".strip()
+    )
+
+    workflow.pipeline_step_config.INVOCATION_FILE = fpath_invocation.name
+    workflow.dpath_pipeline_bundle = fpath_invocation.parent
+
+    assert workflow.invocation == {"key1": "val1", "key2": "val2"}
+
+
 def test_invocation_none(workflow: PipelineWorkflow):
     with pytest.raises(ConfigError, match="No invocation file specified for pipeline"):
         workflow.invocation
@@ -713,7 +724,7 @@ def test_get_pipeline_config_missing(
         / dname_pipelines
         / f"{pipeline_name}-{pipeline_version}"
     )
-    with pytest.raises(FileOperationError, match="Pipeline config file not found at"):
+    with pytest.raises(FileOperationError, match="File not found: .*/config.json"):
         workflow._get_pipeline_config(
             dpath_pipeline_bundle,
             pipeline_name=pipeline_name,

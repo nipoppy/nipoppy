@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from functools import cached_property
@@ -200,12 +199,10 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         self.run_single_results = None
 
         if not JOBLIB_INSTALLED and self.n_jobs not in (None, 1):
-            logger.error(
+            raise WorkflowError(
                 "An additional dependency is required to enable local parallelization "
-                "with --n-jobs. Install it with: pip install nipoppy[parallel]",
-                extra={"markup": False},
+                "with --n-jobs. Install it with: pip install nipoppy[parallel]"
             )
-            sys.exit(ReturnCode.MISSING_DEPENDENCY)
 
     @cached_property
     def dpaths_to_check(self) -> list[Path]:
@@ -336,7 +333,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             )
         fpath_invocation = self.dpath_pipeline_bundle / fname_invocation
         logger.info(f"Loading invocation from {fpath_invocation}")
-        invocation = load_json(fpath_invocation)
+        invocation = load_json(fpath_invocation, allow_json5=True)
 
         invocation = self.study.config.apply_pipeline_variables(
             pipeline_type=self.pipeline_config.PIPELINE_TYPE,
@@ -424,11 +421,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
     ) -> BasePipelineConfig:
         """Get the config for a pipeline."""
         fpath_config = dpath_pipeline_bundle / self.study.layout.fname_pipeline_config
-        if not fpath_config.exists():
-            raise FileOperationError(
-                f"Pipeline config file not found at {fpath_config} for "
-                f"pipeline: {pipeline_name} {pipeline_version}"
-            )
 
         # NOTE: user-defined substitutions take precedence over the pipeline variables
         pipeline_config_json = self.study.config.apply_pipeline_variables(
