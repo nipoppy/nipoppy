@@ -4,20 +4,21 @@ from abc import ABC, abstractmethod
 from collections import namedtuple
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import final
+from typing import Generic, TypeVar, final
 
 from nipoppy.exceptions import InvalidArgumentError, ReturnCode
 
+ResultT = TypeVar("ResultT")
 WorkItem = namedtuple("WorkItem", ["participant_id", "session_id"])
 
 
 @dataclass(frozen=True)
-class ExecutorResult:
+class ExecutorResult(Generic[ResultT]):
     """Result of an execution."""
 
     return_code: ReturnCode
-    successful_items: list[WorkItem]
-    failed_items: list[WorkItem]
+    successes: dict[WorkItem, ResultT]
+    failures: dict[WorkItem, ResultT | None]
 
 
 class Executor(ABC):

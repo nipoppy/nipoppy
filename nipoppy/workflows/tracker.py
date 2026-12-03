@@ -10,7 +10,8 @@ from nipoppy.env import EXT_TAR, StrOrPathLike
 from nipoppy.exceptions import NipoppyError
 from nipoppy.logger import get_logger
 from nipoppy.tabular.processing_status import ProcessingStatusTable
-from nipoppy.workflows.local_executor import LocalExecutor, LocalExecutorResult
+from nipoppy.workflows.executor import ExecutorResult
+from nipoppy.workflows.local_executor import LocalExecutor
 from nipoppy.workflows.pipeline import BasePipelineWorkflow
 
 logger = get_logger()
@@ -191,6 +192,5 @@ class PipelineTracker(BasePipelineWorkflow):
 
     def run_main(self):
         """Run the tracker workflow."""
-        output = super().run_main()
-        if isinstance(output, LocalExecutorResult):
-            self._update_status_file(list(output.results.values()))
+        output: ExecutorResult = super().run_main()
+        self._update_status_file(list(output.successes.values()))

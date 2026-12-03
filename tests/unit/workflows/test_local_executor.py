@@ -14,7 +14,7 @@ from nipoppy.exceptions import ExecutionError, InvalidArgumentError, ReturnCode
 from nipoppy.workflows.executor import WorkItem
 from nipoppy.workflows.local_executor import (
     LocalExecutor,
-    _check_args,
+    _check_n_jobs,
     _get_return_code,
     _log_summary_message,
 )
@@ -66,7 +66,6 @@ class TestLogSummaryMessage:
     @pytest.mark.parametrize(
         ["n_success", "n_total", "is_study_level", "expected_message", "level"],
         [
-            (0, 0, False, "No participants or sessions to run", "WARNING"),
             (0, 5, False, "Ran for 0 out of 5 participants and/or sessions", "ERROR"),
             (3, 6, False, "Ran for 3 out of 6 participants and/or sessions", "WARNING"),
             (7, 7, False, "Ran for 7 out of 7 participants and/or sessions", "INFO"),
@@ -117,24 +116,26 @@ class TestJoblibImport:
 
 
 class TestInit:
-    def test_init_success(self, partial_executor):
+    @pytest.mark.parametrize("n_jobs", [-2, -1, 1, 2])
+    def test_init_calls_check_n_jobs(
+        self, n_jobs, partial_executor, mocker: pytest_mock.MockFixture
+    ):
         """Test that LocalExecutor can be initialized successfully."""
-        partial_executor(n_jobs=1, show_progress=False)
+        mocked_check_n_jobs = mocker.patch.object(
+            nipoppy.workflows.local_executor, "_check_n_jobs"
+        )
+        partial_executor(n_jobs=n_jobs)
+        mocked_check_n_jobs.assert_called_once_with(n_jobs)
 
-    def test_init_does_not_check_args(self, partial_executor):
-        """Test that arguments are not validated at initialization."""
-        # should not raise an error
-        partial_executor(n_jobs=0)
 
-
-class TestCheckArgs:
+class TestCheckNJobs:
     @pytest.mark.parametrize("n_jobs", [-2, -1, 1, 2])
     def test_n_jobs_valid(self, n_jobs, mocker: pytest_mock.MockFixture):
         """Test that no error is raised when n_jobs is valid."""
         mocker.patch("nipoppy.workflows.local_executor.JOBLIB_INSTALLED", True)
 
         # should not raise an error
-        _check_args(n_jobs)
+        _check_n_jobs(n_jobs)
 
     @pytest.mark.parametrize("n_jobs", [0, None])
     def test_n_jobs_invalid(self, n_jobs, mocker: pytest_mock.MockFixture):
@@ -142,7 +143,7 @@ class TestCheckArgs:
         mocker.patch("nipoppy.workflows.local_executor.JOBLIB_INSTALLED", True)
 
         with pytest.raises(InvalidArgumentError, match="must be a non-zero integer"):
-            _check_args(n_jobs)
+            _check_n_jobs(n_jobs)
 
     @pytest.mark.no_xdist
     def test_n_jobs_but_no_joblib(self, mocker: pytest_mock.MockFixture):
@@ -152,35 +153,10 @@ class TestCheckArgs:
             ExecutionError,
             match="An additional dependency is required to enable local parallelization",
         ):
-            _check_args(2)
+            _check_n_jobs(2)
 
 
 class TestExecute:
-    def test_execute_checks_args(
-        self, partial_executor, mocker: pytest_mock.MockFixture
-    ):
-        """Test that arguments are validated when execute is called."""
-        executor: LocalExecutor = partial_executor(n_jobs=1)
-        mocked_check_args = mocker.spy(nipoppy.workflows.local_executor, "_check_args")
-
-        executor.execute([WorkItem("01", "1")])
-
-        mocked_check_args.assert_called_once_with(executor.n_jobs)
-
-    def test_execute_invalid_args(
-        self, partial_executor, mocker: pytest_mock.MockFixture
-    ):
-        """Test that execute raises before running any work if args are invalid."""
-        executor: LocalExecutor = partial_executor(n_jobs=0)
-        mocked_get_statuses_and_results = mocker.patch.object(
-            executor, "_get_statuses_and_results"
-        )
-
-        with pytest.raises(InvalidArgumentError, match="must be a non-zero integer"):
-            executor.execute([WorkItem("01", "1")])
-
-        mocked_get_statuses_and_results.assert_not_called()
-
     @pytest.mark.parametrize(
         ["items", "expected_n_success", "is_study_level"],
         [
@@ -233,13 +209,13 @@ class TestExecute:
         mocked_get_return_code.assert_called_once_with(expected_n_success, len(items))
         assert executor_output.return_code == mocked_get_return_code.spy_return
 
-        assert len(executor_output.successful_items) == expected_n_success
-        assert len(executor_output.failed_items) == len(items) - expected_n_success
-        assert (
-            set(executor_output.successful_items) | set(executor_output.failed_items)
-        ) == set(items)
-        assert list(executor_output.results.keys()) == executor_output.successful_items
-        assert all(result == "SUCCESS" for result in executor_output.results.values())
+        assert len(executor_output.successes) == expected_n_success
+        assert len(executor_output.failures) == len(items) - expected_n_success
+        assert (set(executor_output.successes) | set(executor_output.failures)) == set(
+            items
+        )
+        assert all(result == "SUCCESS" for result in executor_output.successes.values())
+        assert all(result is None for result in executor_output.failures.values())
 
 
 class TestWorkFnWrapper:

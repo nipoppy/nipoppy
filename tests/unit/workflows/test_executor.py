@@ -14,8 +14,8 @@ class DummyExecutor(Executor):
     def _execute(self, items: Sequence[WorkItem]) -> ExecutorResult:
         return ExecutorResult(
             return_code=ReturnCode.SUCCESS,
-            successful_items=list(items),
-            failed_items=[],
+            successes=list(items),
+            failures=[],
         )
 
 
@@ -32,7 +32,7 @@ class TestExecute:
     def test_valid_items(self, items):
         """Test that valid items are passed through to _execute."""
         result = DummyExecutor().execute(items)
-        assert result.successful_items == list(items)
+        assert result.successes == list(items)
 
     @pytest.mark.parametrize(
         "items_type", [iter, lambda items: (item for item in items), set]

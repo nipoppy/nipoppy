@@ -35,8 +35,8 @@ from nipoppy.exceptions import (
     WorkflowError,
 )
 from nipoppy.logger import get_logger
-from nipoppy.workflows.executor import WorkItem
-from nipoppy.workflows.local_executor import LocalExecutor, LocalExecutorResult
+from nipoppy.workflows.executor import ExecutorResult, WorkItem
+from nipoppy.workflows.local_executor import LocalExecutor
 from nipoppy.workflows.pipeline import (
     BasePipelineWorkflow,
     get_pipeline_version,
@@ -1261,11 +1261,10 @@ def test_run_locally(
     expected_return_code, workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
 ):
     mocked_execute = mocker.patch.object(workflow.executor, "execute")
-    mocked_execute.return_value = LocalExecutorResult(
+    mocked_execute.return_value = ExecutorResult(
         return_code=expected_return_code,
-        successful_items=[WorkItem("01", "1"), WorkItem("02", "1")],
-        failed_items=[WorkItem("01", "2")],
-        results={WorkItem("01", "1"): None, WorkItem("02", "1"): None},
+        successes={WorkItem("01", "1"): None, WorkItem("02", "1"): None},
+        failures={WorkItem("01", "2"): None},
     )
 
     output = workflow._run_locally([("01", "1"), ("01", "2"), ("02", "1")])

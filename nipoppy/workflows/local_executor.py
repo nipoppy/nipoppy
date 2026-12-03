@@ -1,15 +1,14 @@
 """Local executor with multiprocessing support."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from typing import Generic, TypeVar
+from typing import Generic
 
 import rich.progress
 
 from nipoppy.console import _INDENT, CONSOLE_STDOUT
 from nipoppy.exceptions import ExecutionError, InvalidArgumentError, ReturnCode
 from nipoppy.logger import get_logger
-from nipoppy.workflows.executor import Executor, ExecutorResult, WorkItem
+from nipoppy.workflows.executor import Executor, ExecutorResult, ResultT, WorkItem
 
 try:
     from joblib import Parallel, delayed
@@ -24,19 +23,6 @@ except ImportError as error:
 
 logger = get_logger()
 
-ResultT = TypeVar("ResultT")
-
-
-@dataclass(frozen=True)
-class LocalExecutorResult(ExecutorResult, Generic[ResultT]):
-    """
-    Output of a local execution.
-
-    The results attribute maps each successful item to its result.
-    """
-
-    results: dict[WorkItem, ResultT]
-
 
 def _get_return_code(n_success: int, n_total: int) -> ReturnCode:
     if n_total == 0:
@@ -50,29 +36,20 @@ def _get_return_code(n_success: int, n_total: int) -> ReturnCode:
 
 
 def _log_summary_message(n_success, n_total, is_study_level=False):
-    if n_total == 0:
-        logger.warning(
-            "No participants or sessions to run. Make sure there are no mistakes "
-            "in the input arguments, the dataset's manifest or config file, or "
-            "the curation status file"
-        )
+    if is_study_level:
+        log_msg = "Ran on the entire study"
     else:
-        if is_study_level:
-            log_msg = "Ran on the entire study"
-        else:
-            log_msg = (
-                f"Ran for {n_success} out of {n_total} participants and/or sessions"
-            )
+        log_msg = f"Ran for {n_success} out of {n_total} participants and/or sessions"
 
-        if n_success == 0:
-            logger.error(log_msg)
-        elif n_success == n_total:
-            logger.success(log_msg)
-        else:
-            logger.warning(log_msg)
+    if n_success == 0:
+        logger.error(log_msg)
+    elif n_success == n_total:
+        logger.success(log_msg)
+    else:
+        logger.warning(log_msg)
 
 
-def _check_args(n_jobs: int) -> None:
+def _check_n_jobs(n_jobs: int) -> None:
     if not (isinstance(n_jobs, int) and n_jobs != 0):
         raise InvalidArgumentError(
             f"{n_jobs=} ({type(n_jobs)}) must be a non-zero integer."
@@ -105,38 +82,33 @@ class LocalExecutor(Executor, Generic[ResultT]):
         self.show_progress = show_progress
         self.progress_bar_description = progress_bar_description
 
-    def _execute(self, items: Sequence[WorkItem]) -> LocalExecutorResult[ResultT]:
-        """Run work function locally and collect results."""
-        _check_args(self.n_jobs)
+        _check_n_jobs(self.n_jobs)
 
-        results: dict[WorkItem, ResultT] = {}
-        successful_items = []
-        failed_items = []
-        n_success = 0
-        n_total = 0
+    def _execute(self, items: Sequence[WorkItem]) -> ExecutorResult[ResultT]:
+        """Run work function locally and collect results."""
+        successes: dict[WorkItem, ResultT] = {}
+        failures: dict[WorkItem, None] = {}
         for (status, result), item in zip(self._get_statuses_and_results(items), items):
             if status is True:
-                successful_items.append(item)
-                results[item] = result
-                n_success += 1
+                successes[item] = result
             else:
-                failed_items.append(item)
-            n_total += 1
+                failures[item] = result
 
-        _log_summary_message(
-            n_success,
-            n_total,
-            is_study_level=(
-                len(items) == 1
-                and items[0] == WorkItem(participant_id=None, session_id=None)
-            ),
+        n_success = len(successes)
+        n_total = len(items)
+
+        # when the analysis level is 'study', there is only a single work item
+        # where both participant_id and session_id are None
+        is_study_level = len(items) == 1 and items[0] == WorkItem(
+            participant_id=None, session_id=None
         )
 
-        return LocalExecutorResult(
+        _log_summary_message(n_success, n_total, is_study_level=is_study_level)
+
+        return ExecutorResult(
             return_code=_get_return_code(n_success, n_total),
-            successful_items=successful_items,
-            failed_items=failed_items,
-            results=results,
+            successes=successes,
+            failures=failures,
         )
 
     def _work_fn_wrapper(self, item: WorkItem) -> tuple[bool, ResultT | None]:
