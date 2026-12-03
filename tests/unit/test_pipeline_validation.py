@@ -57,7 +57,7 @@ def test_load_pipeline_config_file():
 @pytest.mark.parametrize(
     "fpath,exception_class,exception_message",
     [
-        ("fake_path.json", FileOperationError, "Pipeline configuration file not found"),
+        ("fake_path.json", FileOperationError, "File not found: fake_path.json"),
         (
             DPATH_TEST_DATA / "pipeline_config-invalid1.json",
             ConfigError,
@@ -122,7 +122,7 @@ def test_check_descriptor_file_remains_strict_json(tmp_path: Path):
 @pytest.mark.parametrize(
     "fpath,exception_class,exception_message",
     [
-        ("fake_path.json", FileOperationError, "Descriptor file not found"),
+        ("fake_path.json", FileOperationError, "File not found: fake_path.json"),
         (
             DPATH_TEST_DATA / "descriptor-invalid.json",
             ConfigError,
@@ -142,7 +142,7 @@ def test_check_invocation_file(descriptor_str):
 @pytest.mark.parametrize(
     "fpath,exception_class,exception_message",
     [
-        ("fake_path.json", FileOperationError, "Invocation file not found"),
+        ("fake_path.json", FileOperationError, "File not found: fake_path.json"),
         (
             DPATH_TEST_DATA / "invocation-invalid.json",
             ConfigError,
@@ -164,7 +164,7 @@ def test_check_hpc_config_file():
 @pytest.mark.parametrize(
     "fpath,exception_class,exception_message",
     [
-        ("fake_path.json", FileOperationError, "HPC config file not found"),
+        ("fake_path.json", FileOperationError, "File not found: fake_path.json"),
         (
             DPATH_TEST_DATA / "hpc_config-invalid.json",
             ConfigError,
@@ -184,7 +184,7 @@ def test_check_tracker_config_file():
 @pytest.mark.parametrize(
     "fpath,exception_class,exception_message",
     [
-        ("fake_path.json", FileOperationError, "Tracker config file not found"),
+        ("fake_path.json", FileOperationError, "File not found: fake_path.json"),
         (
             DPATH_TEST_DATA / "tracker_config-invalid.json",
             ConfigError,
@@ -203,7 +203,7 @@ def test_check_pybids_ignore_file():
 
 @pytest.mark.parametrize(
     "fpath,exception_class,exception_message",
-    [("fake_path.json", FileOperationError, "PyBIDS ignore patterns file not found")],
+    [("fake_path.json", FileOperationError, "File not found: fake_path.json")],
 )
 def test_check_pybids_ignore_file_invalid(fpath, exception_class, exception_message):
     with pytest.raises(exception_class, match=exception_message):
