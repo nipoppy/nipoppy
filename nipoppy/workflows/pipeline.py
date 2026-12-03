@@ -333,7 +333,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             )
         fpath_invocation = self.dpath_pipeline_bundle / fname_invocation
         logger.info(f"Loading invocation from {fpath_invocation}")
-        invocation = load_json(fpath_invocation)
+        invocation = load_json(fpath_invocation, allow_json5=True)
 
         invocation = self.study.config.apply_pipeline_variables(
             pipeline_type=self.pipeline_config.PIPELINE_TYPE,
