@@ -173,25 +173,14 @@ class PipelineTracker(BasePipelineWorkflow):
 
     def _get_pipeline_statuses(self) -> pd.Series:
         """Get processing statuses for the current pipeline step."""
-        key_cols = [
-            ProcessingStatusTable.col_participant_id,
-            ProcessingStatusTable.col_session_id,
+        table = self.processing_status_table
+        key_cols = [table.col_participant_id, table.col_session_id]
+        subset = table.loc[
+            (table[table.col_pipeline_name] == self.pipeline_name)
+            & (table[table.col_pipeline_version] == self.pipeline_version)
+            & (table[table.col_pipeline_step] == self.pipeline_step)
         ]
-        subset = self.processing_status_table.loc[
-            (
-                self.processing_status_table[ProcessingStatusTable.col_pipeline_name]
-                == self.pipeline_name
-            )
-            & (
-                self.processing_status_table[ProcessingStatusTable.col_pipeline_version]
-                == self.pipeline_version
-            )
-            & (
-                self.processing_status_table[ProcessingStatusTable.col_pipeline_step]
-                == self.pipeline_step
-            )
-        ]
-        return subset.set_index(key_cols)[ProcessingStatusTable.col_status]
+        return subset.set_index(key_cols)[table.col_status]
 
     @staticmethod
     def summarize_changes(

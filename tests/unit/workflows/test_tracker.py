@@ -367,67 +367,158 @@ def _make_record(participant_id: str, session_id: str, status: str) -> dict:
     }
 
 
-def test_update_status_file_prints_summary(
-    tracker: PipelineTracker, mocker: pytest_mock.MockFixture
-):
-    mocked_print = mocker.patch("nipoppy.workflows.tracker.CONSOLE_STDOUT").print
-    tracker.processing_status_table = ProcessingStatusTable().add_or_update_records(
-        [_make_record("01", "1", STATUS_SUCCESS)]
+def _make_status_series(rows: list[tuple[str, str, str]]) -> pd.Series:
+    index = pd.MultiIndex.from_tuples(
+        [(participant_id, session_id) for participant_id, session_id, _ in rows],
+        names=[
+            ProcessingStatusTable.col_participant_id,
+            ProcessingStatusTable.col_session_id,
+        ],
     )
-    tracker.run_single_results = [
-        _make_record("01", "1", STATUS_SUCCESS),
-        _make_record("01", "2", STATUS_SUCCESS),
-        _make_record("02", "1", STATUS_FAIL),
-    ]
-    tracker._update_status_file()
-
-    table = mocked_print.call_args.args[0]
-    rows = list(zip(*[column.cells for column in table.columns]))
-    assert rows == [(STATUS_FAIL, "1", "1"), (STATUS_SUCCESS, "2", "1")]
-
-
-@pytest.mark.parametrize(
-    "dry_run,records",
-    [
-        (True, [_make_record("01", "1", STATUS_SUCCESS)]),
-        (False, []),
-    ],
-)
-def test_update_status_file_no_summary(
-    tracker: PipelineTracker,
-    dry_run: bool,
-    records: list[dict],
-    mocker: pytest_mock.MockFixture,
-):
-    mocked_print = mocker.patch("nipoppy.workflows.tracker.CONSOLE_STDOUT").print
-    tracker.dry_run = dry_run
-    tracker.run_single_results = records
-    tracker._update_status_file()
-
-    mocked_print.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "old_status,new_status,expect_warning",
-    [
-        (STATUS_SUCCESS, STATUS_FAIL, True),
-        (STATUS_FAIL, STATUS_SUCCESS, False),
-    ],
-)
-def test_update_status_file_warns_if_success_lost(
-    tracker: PipelineTracker,
-    old_status: str,
-    new_status: str,
-    expect_warning: bool,
-    caplog: pytest.LogCaptureFixture,
-):
-    tracker.processing_status_table = ProcessingStatusTable().add_or_update_records(
-        [_make_record("01", "1", old_status)]
+    return pd.Series(
+        [status for _, _, status in rows],
+        index=index,
+        name=ProcessingStatusTable.col_status,
+        dtype=str,
     )
-    tracker.run_single_results = [_make_record("01", "1", new_status)]
-    tracker._update_status_file()
 
-    assert ("changed from SUCCESS" in caplog.text) == expect_warning
+
+class TestSummarizeChanges:
+    @pytest.mark.parametrize(
+        "old_rows,new_rows,expected_summary,expected_lost",
+        [
+            (
+                [],
+                [
+                    ("01", "1", STATUS_SUCCESS),
+                    ("01", "2", STATUS_SUCCESS),
+                    ("02", "1", STATUS_FAIL),
+                ],
+                {
+                    STATUS_FAIL: {"total": 1, "new": 1},
+                    STATUS_SUCCESS: {"total": 2, "new": 2},
+                },
+                0,
+            ),
+            (
+                [
+                    ("01", "1", STATUS_SUCCESS),
+                    ("01", "2", STATUS_FAIL),
+                    ("02", "1", STATUS_SUCCESS),
+                ],
+                [
+                    ("01", "1", STATUS_SUCCESS),
+                    ("01", "2", STATUS_SUCCESS),
+                    ("02", "1", STATUS_FAIL),
+                    ("02", "2", STATUS_SUCCESS),
+                ],
+                {
+                    STATUS_FAIL: {"total": 1, "new": 0},
+                    STATUS_SUCCESS: {"total": 3, "new": 1},
+                },
+                1,
+            ),
+            ([], [], {}, 0),
+        ],
+    )
+    def test_summarize_changes(
+        self, old_rows, new_rows, expected_summary, expected_lost
+    ):
+        """Test summarizing status counts and lost successes."""
+        old_statuses = _make_status_series(old_rows)
+        new_statuses = _make_status_series(new_rows)
+
+        summary, n_lost_success = PipelineTracker.summarize_changes(
+            old_statuses, new_statuses
+        )
+
+        assert list(summary.columns) == ["total", "new"]
+        assert summary.to_dict(orient="index") == expected_summary
+        assert n_lost_success == expected_lost
+
+    def test_mismatched_index_names(self):
+        """Test that mismatched index names raise ValueError."""
+        old_statuses = pd.Series(
+            [STATUS_SUCCESS], index=pd.Index(["01"], name="participant_id")
+        )
+        new_statuses = pd.Series(
+            [STATUS_SUCCESS], index=pd.Index(["1"], name="session_id")
+        )
+
+        with pytest.raises(ValueError, match="same index names"):
+            PipelineTracker.summarize_changes(old_statuses, new_statuses)
+
+
+class TestRunMainSummary:
+    def test_prints_summary(
+        self, tracker: PipelineTracker, mocker: pytest_mock.MockFixture
+    ):
+        """Test that run_main prints the processing status summary table."""
+        mocker.patch("nipoppy.workflows.pipeline.BasePipelineWorkflow.run_main")
+        mocked_print = mocker.patch("nipoppy.workflows.tracker.CONSOLE_STDOUT").print
+        tracker.processing_status_table = ProcessingStatusTable().add_or_update_records(
+            [_make_record("01", "1", STATUS_SUCCESS)]
+        )
+        tracker.run_single_results = [
+            _make_record("01", "1", STATUS_SUCCESS),
+            _make_record("01", "2", STATUS_SUCCESS),
+            _make_record("02", "1", STATUS_FAIL),
+        ]
+        tracker.run_main()
+
+        table = mocked_print.call_args.args[0]
+        rows = list(zip(*[column.cells for column in table.columns]))
+        assert rows == [(STATUS_FAIL, "1", "1"), (STATUS_SUCCESS, "2", "1")]
+
+    @pytest.mark.parametrize(
+        "dry_run,records",
+        [
+            (True, [_make_record("01", "1", STATUS_SUCCESS)]),
+            (False, []),
+        ],
+    )
+    def test_no_summary(
+        self,
+        tracker: PipelineTracker,
+        dry_run: bool,
+        records: list[dict],
+        mocker: pytest_mock.MockFixture,
+    ):
+        """Test that no summary table is printed on dry run or empty results."""
+        mocker.patch("nipoppy.workflows.pipeline.BasePipelineWorkflow.run_main")
+        mocked_print = mocker.patch("nipoppy.workflows.tracker.CONSOLE_STDOUT").print
+        tracker.dry_run = dry_run
+        tracker.run_single_results = records
+        tracker.run_main()
+
+        mocked_print.assert_not_called()
+
+    @pytest.mark.no_xdist
+    @pytest.mark.parametrize(
+        "old_status,new_status,expect_warning",
+        [
+            (STATUS_SUCCESS, STATUS_FAIL, True),
+            (STATUS_FAIL, STATUS_SUCCESS, False),
+        ],
+    )
+    def test_warns_if_success_lost(
+        self,
+        tracker: PipelineTracker,
+        old_status: str,
+        new_status: str,
+        expect_warning: bool,
+        mocker: pytest_mock.MockFixture,
+        caplog: pytest.LogCaptureFixture,
+    ):
+        """Test that a warning is logged when a SUCCESS status is lost."""
+        mocker.patch("nipoppy.workflows.pipeline.BasePipelineWorkflow.run_main")
+        tracker.processing_status_table = ProcessingStatusTable().add_or_update_records(
+            [_make_record("01", "1", old_status)]
+        )
+        tracker.run_single_results = [_make_record("01", "1", new_status)]
+        tracker.run_main()
+
+        assert ("changed from SUCCESS" in caplog.text) == expect_warning
 
 
 def test_run_main(tracker: PipelineTracker, mocker: pytest_mock.MockFixture):
