@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import shlex
 import subprocess
 import sys
@@ -84,7 +85,9 @@ def _run_command(
     """Run a command in a subprocess.
 
     The command's stdout and stderr outputs are written to the log
-    with special prefixes.
+    with special prefixes. ``TQDM_DISABLE=1`` is set in the subprocess
+    environment by default (unless already set) to prevent TQDM progress bars
+    from cluttering logs.
 
     If in "dry run" mode, the command is not executed, and the method returns
     the command string. Otherwise, the subprocess.Popen object is returned
@@ -135,11 +138,16 @@ def _run_command(
         _log_command(command)
 
     if not dry_run:
+        env = kwargs.pop("env", None)
+        env = os.environ.copy() if env is None else dict(env)
+        env.setdefault("TQDM_DISABLE", "1")
+
         process: subprocess.Popen[str] = subprocess.Popen(
             command_or_args,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            env=env,
             **kwargs,
         )
 
