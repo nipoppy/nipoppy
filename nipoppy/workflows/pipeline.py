@@ -108,7 +108,13 @@ def get_pipeline_version(
     for dpath in dpath_pipelines.glob(f"{glob.escape(pipeline_name)}-*"):
         if not dpath.is_dir():
             continue
-        version_str = dpath.name.removeprefix(prefix)
+        name, version_str = dpath.name.rsplit("-", 1)
+        if name != pipeline_name:
+            try:
+                Version(version_str)
+                continue  # different pipeline (e.g. freesurfer-stats-10.3.0)
+            except InvalidVersion:
+                version_str = dpath.name.removeprefix(prefix)
         try:
             # Keep original version_str; str(Version(...)) normalizes (e.g. drops "v")
             versions.append((Version(version_str), version_str))
