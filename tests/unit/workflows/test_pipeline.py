@@ -32,6 +32,7 @@ from nipoppy.env import (
 )
 from nipoppy.exceptions import (
     ConfigError,
+    ContainerError,
     FileOperationError,
     InvalidArgumentError,
     ReturnCode,
@@ -384,8 +385,10 @@ def test_fpath_container_not_specified_apptainer(workflow: PipelineWorkflow):
             "Error in container config for pipeline.*"
             "Path to container image must be specified"
         ),
-    ):
+    ) as exc:
         workflow.fpath_container
+
+    assert exc.value.troubleshooting_hint == ContainerError.default_hint
 
 
 def test_fpath_container_not_specified_docker(
@@ -1494,3 +1497,23 @@ def test_generate_fpath_log(
         fpath_log
         == workflow.study.layout.dpath_logs / f"{expected_stem}-20240404_1234.log"
     )
+
+
+@pytest.mark.no_xdist
+def test_run_single_wrapper_logs_troubleshooting_hint(
+    workflow: PipelineWorkflow,
+    mocker: pytest_mock.MockFixture,
+    caplog: pytest.LogCaptureFixture,
+):
+    custom_hint = "Switch CONTAINER_CONFIG.COMMAND to singularity"
+    mocker.patch.object(
+        workflow,
+        "run_single",
+        side_effect=ContainerError("Container executable not found", hint=custom_hint),
+    )
+
+    success, result = workflow._run_single_wrapper("01", "1")
+
+    assert success is False
+    assert result is None
+    assert f"Troubleshooting: {custom_hint}" in caplog.text

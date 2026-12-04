@@ -172,6 +172,9 @@ class PipelineInstallWorkflow(BaseDatasetWorkflow):
             ),
             kwargs_call={"default": True},
         ):
+            if not self.dry_run:
+                container_handler.check_command_exists()
+
             pull_command = container_handler.get_pull_command(uri, fpath_container)
 
             if (

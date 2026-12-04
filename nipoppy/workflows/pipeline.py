@@ -42,6 +42,7 @@ from nipoppy.exceptions import (
     ContainerError,
     FileOperationError,
     InvalidArgumentError,
+    NipoppyError,
     ReturnCode,
     WorkflowError,
 )
@@ -289,7 +290,8 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         except ContainerError as e:
             raise WorkflowError(
                 f"Error in container config for pipeline {self.pipeline_name} "
-                f"{self.pipeline_version}: {e}"
+                f"{self.pipeline_version}: {e}",
+                hint=e.troubleshooting_hint,
             ) from e
 
         if not is_downloaded:
@@ -624,6 +626,8 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
                 f" on participant {participant_id}, session {session_id}"
                 f": {exception}"
             )
+            if isinstance(exception, NipoppyError) and exception.troubleshooting_hint:
+                logger.info(f"Troubleshooting: {exception.troubleshooting_hint}")
 
         # failure
         return False, None

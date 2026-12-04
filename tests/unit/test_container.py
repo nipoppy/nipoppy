@@ -71,12 +71,40 @@ def test_check_command_exists(
     mocked_which.assert_called_once_with(handler.command)
 
 
+@pytest.mark.parametrize(
+    "available_commands,expected_snippet",
+    [
+        ([], "No supported container engine"),
+        (
+            ["singularity"],
+            'Detected available container engine(s) on your PATH: "singularity"',
+        ),
+        (
+            ["docker", "singularity"],
+            "Detected available container engine(s) on your PATH: "
+            '"docker", "singularity"',
+        ),
+    ],
+)
 def test_check_command_exists_error(
-    handler: ContainerHandler, mocker: pytest_mock.MockerFixture
+    available_commands: list[str],
+    expected_snippet: str,
+    mocker: pytest_mock.MockerFixture,
 ):
-    mocker.patch("nipoppy.container.shutil.which", return_value=None)
-    with pytest.raises(ContainerError, match="Container executable not found"):
+    handler = ApptainerHandler()
+    mocker.patch(
+        "nipoppy.container.shutil.which",
+        side_effect=lambda cmd: (
+            f"/usr/bin/{cmd}" if cmd in available_commands else None
+        ),
+    )
+    with pytest.raises(ContainerError, match="Container executable not found") as exc:
         handler.check_command_exists()
+
+    hint = exc.value.troubleshooting_hint
+    assert expected_snippet in hint
+    assert '"CONTAINER_CONFIG" -> "COMMAND"' in hint
+    assert "global_config.json" in hint
 
 
 @pytest.mark.parametrize(
@@ -294,9 +322,22 @@ def test_is_image_downloaded_docker(
         else:
             return MockCompletedProcess(1, "")
 
+    mocker.patch("nipoppy.container.shutil.which", return_value="/usr/bin/docker")
     mocker.patch("nipoppy.container.subprocess.run", side_effect=mock_run)
 
     assert handler.is_image_downloaded(uri, "not_used") == exists
+
+
+def test_is_image_downloaded_docker_missing_command(
+    mocker: pytest_mock.MockerFixture,
+):
+    handler = DockerHandler()
+    mocker.patch("nipoppy.container.shutil.which", return_value=None)
+
+    with pytest.raises(ContainerError, match="Container executable not found") as exc:
+        handler.is_image_downloaded("docker://test/image:latest", "not_used")
+
+    assert "No supported container engine" in exc.value.troubleshooting_hint
 
 
 def test_is_image_downloaded_docker_error():

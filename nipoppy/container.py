@@ -50,9 +50,30 @@ class ContainerHandler(Base, ABC):
     def check_command_exists(self):
         """Check that the command is available (i.e. in PATH)."""
         if shutil.which(self.command) is None:
+            available = [
+                cmd.value
+                for cmd in ContainerCommandEnum
+                if cmd.value != self.command and shutil.which(cmd.value) is not None
+            ]
+            if available:
+                detected = ", ".join(f'"{cmd}"' for cmd in available)
+                hint = (
+                    f"Detected available container engine(s) on your PATH: {detected}. "
+                    'To use one instead, update "CONTAINER_CONFIG" -> "COMMAND" '
+                    "in global_config.json."
+                )
+            else:
+                supported = ", ".join(cmd.value for cmd in ContainerCommandEnum)
+                hint = (
+                    f"No supported container engine ({supported}) was found on your "
+                    "PATH. Install or load one (e.g., via `module load`), and update "
+                    '"CONTAINER_CONFIG" -> "COMMAND" in global_config.json if using a '
+                    "different engine (or null for bare-metal execution)."
+                )
             raise ContainerError(
                 f"Container executable not found: {self.command}"
-                ". Make sure it is installed and in your PATH."
+                ". Make sure it is installed and in your PATH.",
+                hint=hint,
             )
 
     def add_bind_arg(
@@ -331,6 +352,7 @@ class DockerHandler(ContainerHandler):
         """
         if uri is None:
             raise ContainerError("URI must be specified")
+        self.check_command_exists()
         uri = self._strip_prefix(uri)
         result = subprocess.run(
             [self.command, "image", "inspect", uri], capture_output=True

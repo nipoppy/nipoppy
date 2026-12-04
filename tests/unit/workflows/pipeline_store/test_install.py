@@ -18,7 +18,12 @@ from nipoppy.env import (
     ContainerCommandEnum,
     PipelineTypeEnum,
 )
-from nipoppy.exceptions import ConfigError, FileOperationError, WorkflowError
+from nipoppy.exceptions import (
+    ConfigError,
+    ContainerError,
+    FileOperationError,
+    WorkflowError,
+)
 from nipoppy.layout import DatasetLayout
 from nipoppy.workflows.pipeline_store.install import PipelineInstallWorkflow
 from nipoppy.zenodo_api import ZenodoAPI
@@ -67,8 +72,13 @@ def workflow(
         workflow.study.layout.fpath_config
     )
 
-    # mock singularity/apptainer pull (this is overridden by some tests)
+    # mock singularity/apptainer pull and container executable check
+    # (these are overridden by some tests)
     mocker.patch("nipoppy.workflows.pipeline_store.install._run_command")
+    mocker.patch(
+        "nipoppy.container.shutil.which",
+        side_effect=lambda cmd: f"/usr/bin/{cmd}",
+    )
 
     return workflow
 
@@ -372,6 +382,36 @@ def test_download_container_failed(
     assert last_record.levelno == logging.ERROR
     assert "Failed to download container" in last_record.message
     assert error_message in last_record.message
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_download_container_missing_command(
+    dry_run: bool,
+    workflow: PipelineInstallWorkflow,
+    pipeline_config: ProcessingPipelineConfig,
+    mocker: pytest_mock.MockFixture,
+):
+    workflow.dry_run = dry_run
+    mocker.patch(
+        "nipoppy.container.shutil.which",
+        side_effect=lambda cmd: (
+            "/usr/bin/singularity" if cmd == "singularity" else None
+        ),
+    )
+    mocked_run_command = mocker.patch(
+        "nipoppy.workflows.pipeline_store.install._run_command"
+    )
+
+    if dry_run:
+        workflow._download_container(pipeline_config)
+        mocked_run_command.assert_called_once()
+    else:
+        with pytest.raises(
+            ContainerError, match="Container executable not found: apptainer"
+        ) as exc:
+            workflow._download_container(pipeline_config)
+        assert '"singularity"' in exc.value.troubleshooting_hint
+        mocked_run_command.assert_not_called()
 
 
 def test_download_container_no_uri(
