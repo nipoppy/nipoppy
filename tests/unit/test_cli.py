@@ -48,6 +48,10 @@ COMMAND_WORKFLOW_MAP = {
         "nipoppy.workflows.pipeline_store.list",
         "PipelineListWorkflow",
     ),
+    "pipeline info": (
+        "nipoppy.workflows.pipeline_store.info",
+        "PipelineInfoWorkflow",
+    ),
     "pipeline validate": (
         "nipoppy.workflows.pipeline_store.validate",
         "PipelineValidateWorkflow",
@@ -439,6 +443,16 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
                 "status",
                 "--study",
                 "[mocked_dir]",
+                "--datatype",
+                "anat",
+            ],
+            "nipoppy.workflows.dataset_status.StatusWorkflow",
+        ),
+        (
+            [
+                "status",
+                "--dataset",
+                "[mocked_dir]",
             ],
             "nipoppy.workflows.dataset_status.StatusWorkflow",
         ),
@@ -510,6 +524,16 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
                 "[mocked_dir]",
             ],
             "nipoppy.workflows.pipeline_store.list.PipelineListWorkflow",
+        ),
+        (
+            [
+                "pipeline",
+                "info",
+                "my_pipeline",
+                "--study",
+                "[mocked_dir]",
+            ],
+            "nipoppy.workflows.pipeline_store.info.PipelineInfoWorkflow",
         ),
         (
             ["pipeline", "validate", "[mocked_dir]"],

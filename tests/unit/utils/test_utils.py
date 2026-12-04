@@ -6,7 +6,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from nipoppy.exceptions import ConfigError, JSONError, NipoppyError
+from nipoppy.exceptions import (
+    ConfigError,
+    FileOperationError,
+    JSONError,
+    NipoppyError,
+)
 from nipoppy.layout import DatasetLayout
 from nipoppy.utils.utils import (
     add_path_suffix,
@@ -57,6 +62,19 @@ def test_load_json_invalid(tmp_path: Path):
     fpath_invalid.write_text("invalid")
     with pytest.raises(JSONError):
         load_json(fpath_invalid)
+
+
+def test_load_json_not_found(tmp_path: Path):
+    fpath = tmp_path / "missing.json"
+    with pytest.raises(FileOperationError, match=f"File not found: {fpath}"):
+        load_json(fpath)
+
+
+def test_load_json_broken_symlink(tmp_path: Path):
+    fpath_symlink = tmp_path / "broken.json"
+    fpath_symlink.symlink_to(tmp_path / "non_existent.json")
+    with pytest.raises(FileOperationError, match=f"File not found: {fpath_symlink}"):
+        load_json(fpath_symlink)
 
 
 def test_save_json(tmp_path: Path):

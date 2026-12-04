@@ -146,26 +146,8 @@ class _PipelineNameArgument(click.RichArgument):
         return super().handle_parse_result(ctx, opts, args)
 
 
-def pipeline_options(func):
+def basic_pipeline_options(func):
     """Define pipeline options for the CLI."""
-    func = click.option(
-        "--session-id",
-        type=str,
-        help=f"Session ID (with or without the {BIDS_SESSION_PREFIX} prefix).",
-    )(func)
-    func = click.option(
-        "--participant-id",
-        type=str,
-        help=f"Participant ID (with or without the {BIDS_SUBJECT_PREFIX} prefix).",
-    )(func)
-    func = click.option(
-        "--pipeline-step",
-        type=str,
-        help=(
-            "Pipeline step, as specified in the pipeline config file "
-            "(default: first step)."
-        ),
-    )(func)
     func = click.option(
         "--pipeline-version",
         type=str,
@@ -190,6 +172,30 @@ def pipeline_options(func):
         hidden=True,
         expose_value=False,
     )(func)
+    return func
+
+
+def pipeline_options(func):
+    """Extend pipeline options for the CLI."""
+    func = click.option(
+        "--session-id",
+        type=str,
+        help=f"Session ID (with or without the {BIDS_SESSION_PREFIX} prefix).",
+    )(func)
+    func = click.option(
+        "--participant-id",
+        type=str,
+        help=f"Participant ID (with or without the {BIDS_SUBJECT_PREFIX} prefix).",
+    )(func)
+    func = click.option(
+        "--pipeline-step",
+        type=str,
+        help=(
+            "Pipeline step, as specified in the pipeline config file "
+            "(default: first step)."
+        ),
+    )(func)
+    func = basic_pipeline_options(func)
     return func
 
 
