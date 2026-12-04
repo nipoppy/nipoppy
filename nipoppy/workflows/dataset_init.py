@@ -16,7 +16,11 @@ from nipoppy.env import (
     PipelineTypeEnum,
     StrOrPathLike,
 )
-from nipoppy.exceptions import FileOperationError, WorkflowError
+from nipoppy.exceptions import (
+    FileOperationError,
+    InvalidArgumentError,
+    WorkflowError,
+)
 from nipoppy.logger import get_logger
 from nipoppy.tabular.manifest import Manifest
 from nipoppy.utils import fileops
@@ -180,6 +184,12 @@ class InitWorkflow(BaseDatasetWorkflow):
         If --force, attempt to remove the pre-existing conflicting bids source.
         """
         dpath = self.study.layout.dpath_bids
+
+        if Path(self.bids_source).resolve().is_relative_to(dpath.resolve()):
+            raise InvalidArgumentError(
+                f"BIDS source directory ({self.bids_source}) cannot be the same as "
+                f"or inside the study's BIDS directory ({dpath})."
+            )
 
         # Handle edge case where we need to clobber existing data
         if dpath.exists() and self.force:
