@@ -13,6 +13,7 @@ import pytest
 import pytest_mock
 from fids import fids
 
+import nipoppy.workflows.pipeline as pipeline_module
 from nipoppy.config.boutiques import BoutiquesConfig
 from nipoppy.config.pipeline import (
     BIDSificationPipelineConfig,
@@ -224,8 +225,25 @@ def test_get_pipeline_version(
 
 
 def test_get_pipeline_version_invalid_name(tmp_path: Path):
-    with pytest.raises(WorkflowError, match="No config found for pipeline"):
+    with pytest.raises(WorkflowError, match="No installed version found for pipeline"):
         get_pipeline_version("pipeline1", tmp_path)
+
+
+def test_get_pipeline_version_does_not_load_configs(
+    workflow: BasePipelineWorkflow,
+    mocker: pytest_mock.MockFixture,
+):
+    """Pipeline configs are not loaded when resolving the latest version."""
+    dpath_processing = workflow.study.layout.dpath_pipelines / "processing"
+    for dname in ("broken_pipeline-1.0", "my_pipeline-extra-1.0"):
+        dpath = dpath_processing / dname
+        dpath.mkdir()
+        (dpath / "config.json").write_text("{invalid json")
+
+    spy_load_json = mocker.spy(pipeline_module, "load_json")
+
+    assert get_pipeline_version("my_pipeline", dpath_processing) == "2.0"
+    assert spy_load_json.call_count == 0
 
 
 @pytest.mark.parametrize(
