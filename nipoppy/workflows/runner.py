@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import shlex
 from abc import ABC
 from functools import cached_property
@@ -302,6 +303,12 @@ class Runner(BasePipelineWorkflow, ABC):
         if boutiques_config != BoutiquesConfig():
             logger.debug("Updating container config with config from descriptor")
             container_config.merge(boutiques_config.get_container_config())
+
+        # disable TQDM progress bars inside containers by default so they do not
+        # clutter captured logs (can be overridden via ENV_VARS or host env)
+        container_config.ENV_VARS.setdefault(
+            "TQDM_DISABLE", os.environ.get("TQDM_DISABLE", "1")
+        )
 
         container_handler = get_container_handler(container_config)
 
