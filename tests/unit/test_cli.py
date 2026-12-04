@@ -111,10 +111,9 @@ def _assert_command_success(args):
         (
             [
                 "process",
+                "fake_pipeline",
                 "--study",
                 "[tmp_path]/nipoppy_study",
-                "--pipeline",
-                "fake_pipeline",
                 "--write-list",
                 "[tmp_path]/subcohort.txt",
             ],
@@ -122,6 +121,20 @@ def _assert_command_success(args):
             (
                 "The --write-list option is deprecated and will be removed in a future "
                 "version. Use --write-subcohort instead."
+            ),
+        ),
+        (
+            [
+                "process",
+                "--study",
+                "[tmp_path]/nipoppy_study",
+                "--pipeline",
+                "fake_pipeline",
+            ],
+            "nipoppy.workflows.processing_runner.ProcessingRunner",
+            (
+                "The --pipeline option is deprecated and will be removed in a future "
+                "version. Pass the pipeline name as a positional argument instead."
             ),
         ),
     ],
@@ -242,10 +255,9 @@ def test_write_subcohort_and_write_list_mutually_exclusive(
             cli,
             [
                 command,
+                "fake_pipeline",
                 "--study",
                 str(tmp_path),
-                "--pipeline",
-                "fake_pipeline",
                 "--write-subcohort",
                 f"{tmp_path}/subcohort.tsv",
                 "--write-list",
@@ -254,6 +266,66 @@ def test_write_subcohort_and_write_list_mutually_exclusive(
             catch_exceptions=False,
             standalone_mode=False,
         )
+
+
+@pytest.mark.no_xdist
+@pytest.mark.parametrize(
+    "command", ["bidsify", "process", "track-processing", "extract"]
+)
+def test_pipeline_positional_and_option_mutually_exclusive(
+    command: str, tmp_path: Path
+):
+    """Test that providing both positional PIPELINE_NAME and --pipeline raises error."""
+    with pytest.raises(
+        UsageError,
+        match=(
+            "Cannot specify both the PIPELINE_NAME positional argument and --pipeline."
+        ),
+    ):
+        runner.invoke(
+            cli,
+            [
+                command,
+                "fake_pipeline",
+                "--study",
+                str(tmp_path),
+                "--pipeline",
+                "other_pipeline",
+            ],
+            catch_exceptions=False,
+            standalone_mode=False,
+        )
+
+
+def test_pipeline_missing_raises_error(tmp_path: Path):
+    """Test that omitting both positional PIPELINE_NAME and --pipeline raises error."""
+    with pytest.raises(click.MissingParameter) as exc_info:
+        runner.invoke(
+            cli,
+            ["process", "--study", str(tmp_path)],
+            catch_exceptions=False,
+            standalone_mode=False,
+        )
+    assert exc_info.value.format_message() == "Missing argument 'PIPELINE_NAME'."
+
+
+def test_pipeline_option_forwards_pipeline_name(
+    tmp_path: Path, mocker: pytest_mock.MockFixture
+):
+    """Test that deprecated --pipeline forwards its value to pipeline_name."""
+    mock_workflow_cls = mocker.patch(
+        "nipoppy.workflows.processing_runner.ProcessingRunner"
+    )
+    result = runner.invoke(
+        cli,
+        ["process", "--study", str(tmp_path), "--pipeline", "my_pipeline"],
+        catch_exceptions=False,
+    )
+
+    assert result.exit_code == ReturnCode.SUCCESS
+    mock_workflow_cls.assert_called_once()
+    assert mock_workflow_cls.call_args.kwargs["pipeline_name"] == "my_pipeline"
+    assert "pipeline" not in mock_workflow_cls.call_args.kwargs
 
 
 @pytest.mark.no_xdist
@@ -323,10 +395,9 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "bidsify",
+                "my_pipeline",
                 "--study",
                 "[mocked_dir]",
-                "--pipeline",
-                "my_pipeline",
                 "--pipeline-version",
                 "1.0",
                 "--pipeline-step",
@@ -337,10 +408,9 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "process",
+                "my_pipeline",
                 "--study",
                 "[mocked_dir]",
-                "--pipeline",
-                "my_pipeline",
                 "--pipeline-version",
                 "1.0",
             ],
@@ -349,10 +419,9 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "track-processing",
+                "my_pipeline",
                 "--study",
                 "[mocked_dir]",
-                "--pipeline",
-                "my_pipeline",
                 "--pipeline-version",
                 "1.0",
             ],
@@ -361,10 +430,9 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
         (
             [
                 "extract",
+                "my_pipeline",
                 "--study",
                 "[mocked_dir]",
-                "--pipeline",
-                "my_pipeline",
                 "--pipeline-version",
                 "1.0",
             ],
@@ -461,10 +529,9 @@ def test_cli_gui_visibility(monkeypatch, trogon_installed):
             [
                 "pipeline",
                 "info",
+                "my_pipeline",
                 "--study",
                 "[mocked_dir]",
-                "--pipeline",
-                "my_pipeline",
             ],
             "nipoppy.workflows.pipeline_store.info.PipelineInfoWorkflow",
         ),
