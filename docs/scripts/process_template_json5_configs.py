@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 
 import nipoppy.utils.fileops
 from nipoppy.env import PROGRAM_VERSION
@@ -12,12 +12,13 @@ from nipoppy.utils.utils import FPATH_SAMPLE_CONFIG, TEMPLATE_PIPELINE_PATH
 DPATH_INSERTS = Path(__file__).parent.parent / "source" / "_inserts"
 
 if __name__ == "__main__":
-    program_version = Version(PROGRAM_VERSION)
-    docs_version = (
-        "latest"
-        if (program_version.is_devrelease or program_version.local is not None)
-        else PROGRAM_VERSION
-    )
+    docs_version = "latest"
+    try:
+        parsed_version = Version(PROGRAM_VERSION)
+        if (not parsed_version.is_devrelease) and (parsed_version.local is None):
+            docs_version = PROGRAM_VERSION
+    except InvalidVersion:
+        pass
 
     DPATH_INSERTS.mkdir(parents=True, exist_ok=True)
 
