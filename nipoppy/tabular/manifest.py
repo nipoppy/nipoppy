@@ -41,7 +41,7 @@ class ManifestModel(BaseTabularModel):
         datatype = data.get(Manifest.col_datatype)
         if datatype is not None and not isinstance(datatype, list):
             try:
-                data[Manifest.col_datatype] = pd.eval(datatype)
+                data[Manifest.col_datatype] = pd.eval(datatype, engine="python")
             except Exception as e:
                 raise TabularError(
                     f"Invalid datatype: {datatype} ({type(datatype)}))"
