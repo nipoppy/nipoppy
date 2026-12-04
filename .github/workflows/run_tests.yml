@@ -44,7 +44,7 @@ jobs:
         python-version: ${{ matrix.python-version }}
         activate-environment: true
 
-    - name: Upgrade lockfile
+    - name: Upgrade lockfile (daily test runs only)
       if: github.event_name == 'schedule'
       run: |
         uv lock --upgrade
