@@ -1,10 +1,16 @@
 """Tests for the BaseWorkflow class."""
 
 import logging
+import os
+import signal
 import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
 
 from nipoppy.workflows.base import BaseWorkflow, LogPrefix, _log_command, _run_command
 
@@ -102,3 +108,245 @@ def test_run_command_quiet(caplog: pytest.LogCaptureFixture):
     _run_command(["echo", message], quiet=True)
     assert LogPrefix.RUN not in caplog.text
     assert message in caplog.text
+
+
+@pytest.fixture()
+def spawned_processes(mocker: MockerFixture):
+    """Track processes spawned by _run_command and kill any left running."""
+    spawned: list[subprocess.Popen] = []
+    real_popen = subprocess.Popen
+
+    def tracking_popen(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        spawned.append(proc)
+        return proc
+
+    mocker.patch("nipoppy.workflows.base.subprocess.Popen", side_effect=tracking_popen)
+    yield spawned
+    for proc in spawned:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def _run_with_watchdog(
+    func,
+    spawned_processes: list[subprocess.Popen],
+    timeout: float = 15.0,
+):
+    """Run `func()` in a daemon thread; on timeout kill spawned children and fail."""
+    result: list = []
+    error: list[BaseException] = []
+
+    def target():
+        try:
+            result.append(func())
+        except BaseException as exc:
+            error.append(exc)
+
+    worker = threading.Thread(target=target, daemon=True)
+    worker.start()
+    worker.join(timeout=timeout)
+    if worker.is_alive():
+        for proc in spawned_processes:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        worker.join(timeout=2.0)
+        pytest.fail(f"_run_command deadlocked (exceeded {timeout}s)")
+    if error:
+        raise error[0]
+    return result[0]
+
+
+@pytest.mark.no_xdist
+def test_run_command_large_stderr_no_deadlock(
+    caplog: pytest.LogCaptureFixture,
+    spawned_processes: list[subprocess.Popen],
+):
+    """Ensure _run_command does not deadlock when child writes >256 KB to streams."""
+    n_lines = 300
+    script = (
+        "import sys\n"
+        f"for _ in range({n_lines}):\n"
+        "    sys.stderr.write('E' * 1023 + '\\n')\n"
+        "    sys.stderr.flush()\n"
+        "    sys.stdout.write('O' * 1023 + '\\n')\n"
+        "    sys.stdout.flush()\n"
+    )
+    process = _run_with_watchdog(
+        lambda: _run_command([sys.executable, "-c", script]),
+        spawned_processes,
+    )
+    assert process.returncode == 0
+    assert process.stdout.closed
+    assert process.stderr.closed
+
+    stdout_records = [
+        r for r in caplog.records if r.message.startswith(LogPrefix.RUN_STDOUT)
+    ]
+    stderr_records = [
+        r for r in caplog.records if r.message.startswith(LogPrefix.RUN_STDERR)
+    ]
+    assert len(stdout_records) == n_lines
+    assert len(stderr_records) == n_lines
+    assert all(r.levelno == logging.INFO for r in stdout_records)
+    assert all(r.levelno == logging.ERROR for r in stderr_records)
+
+
+@pytest.mark.no_xdist
+def test_run_command_non_utf8_large_stderr_no_deadlock(
+    caplog: pytest.LogCaptureFixture,
+    spawned_processes: list[subprocess.Popen],
+):
+    """Ensure non-UTF-8 bytes in stderr do not crash the reader thread and deadlock."""
+    n_lines = 300
+    script = (
+        "import sys\n"
+        "sys.stderr.buffer.write(b'invalid:\\xff\\xfe\\n')\n"
+        f"sys.stderr.buffer.write((b'E' * 1023 + b'\\n') * {n_lines})\n"
+        "sys.stderr.buffer.flush()\n"
+        "sys.stdout.write('stdout_done\\n')\n"
+        "sys.stdout.flush()\n"
+    )
+    process = _run_with_watchdog(
+        lambda: _run_command([sys.executable, "-c", script]),
+        spawned_processes,
+    )
+    assert process.returncode == 0
+    assert process.stdout.closed
+    assert process.stderr.closed
+    assert f"{LogPrefix.RUN_STDOUT} stdout_done" in caplog.text
+    stderr_records = [
+        r for r in caplog.records if r.message.startswith(LogPrefix.RUN_STDERR)
+    ]
+    assert len(stderr_records) == n_lines + 1
+    assert any("\ufffd" in r.message for r in stderr_records)
+
+
+def test_run_command_strict_encoding_error_propagates_without_deadlock(
+    spawned_processes: list[subprocess.Popen],
+):
+    """Ensure explicit errors='strict' propagates decode error and cleans up child."""
+    script = (
+        "import sys, time\n"
+        "sys.stderr.buffer.write(b'\\xff\\xfe\\n')\n"
+        "sys.stderr.buffer.flush()\n"
+        "time.sleep(30)\n"
+    )
+    with pytest.raises(UnicodeDecodeError):
+        _run_with_watchdog(
+            lambda: _run_command(
+                [sys.executable, "-c", script], quiet=True, errors="strict"
+            ),
+            spawned_processes,
+            timeout=10.0,
+        )
+
+    assert len(spawned_processes) == 1
+    assert spawned_processes[0].poll() is not None
+    assert spawned_processes[0].stdout.closed
+    assert spawned_processes[0].stderr.closed
+
+
+def test_run_command_reader_exception_propagates_and_kills_child(
+    mocker: MockerFixture,
+    spawned_processes: list[subprocess.Popen],
+):
+    """Ensure exceptions in stream reader threads terminate the child and propagate."""
+    mocker.patch(
+        "nipoppy.workflows.base.logger.log",
+        side_effect=RuntimeError("logger failure"),
+    )
+    script = (
+        "import sys, time\n"
+        "sys.stderr.write('trigger_error\\n')\n"
+        "sys.stderr.flush()\n"
+        "time.sleep(30)\n"
+    )
+    with pytest.raises(RuntimeError, match="logger failure"):
+        _run_with_watchdog(
+            lambda: _run_command([sys.executable, "-c", script], quiet=True),
+            spawned_processes,
+            timeout=10.0,
+        )
+
+    assert len(spawned_processes) == 1
+    assert spawned_processes[0].poll() is not None
+    assert spawned_processes[0].stdout.closed
+    assert spawned_processes[0].stderr.closed
+
+
+@pytest.mark.no_xdist
+def test_run_command_keyboard_interrupt_terminates_child_and_closes_pipes(
+    mocker: MockerFixture,
+    spawned_processes: list[subprocess.Popen],
+):
+    """Ensure KeyboardInterrupt terminates/reaps child and closes both pipes."""
+    # Runs on the main thread (not _run_with_watchdog) so SIGINT delivers KeyboardInterrupt.
+    real_log = logging.getLogger("nipoppy").log
+    interrupted = threading.Event()
+
+    def trigger_interrupt(*args, **kwargs):
+        real_log(*args, **kwargs)
+        if not interrupted.is_set() and "ready" in str(kwargs.get("msg", "")):
+            interrupted.set()
+            os.kill(os.getpid(), signal.SIGINT)
+
+    mocker.patch("nipoppy.workflows.base.logger.log", side_effect=trigger_interrupt)
+    script = (
+        "import sys, time\n"
+        "sys.stdout.write('ready\\n')\n"
+        "sys.stdout.flush()\n"
+        "time.sleep(30)\n"
+    )
+    start = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        _run_command([sys.executable, "-c", script], quiet=True)
+
+    assert time.monotonic() - start < 5.0
+    assert len(spawned_processes) == 1
+    assert spawned_processes[0].poll() is not None
+    assert spawned_processes[0].stdout.closed
+    assert spawned_processes[0].stderr.closed
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=pytest.fail.Exception,
+    reason=(
+        "process.kill() only kills the direct child; a grandchild holding pipes "
+        "open deadlocks ThreadPoolExecutor shutdown"
+    ),
+)
+def test_run_command_grandchild_holding_pipe_deadlocks_on_error(
+    tmp_path: Path,
+    spawned_processes: list[subprocess.Popen],
+):
+    """Known deadlock when a grandchild keeps pipes open after direct child is killed."""
+    pid_file = tmp_path / "grandchild.pid"
+    # Spawn a sleeping grandchild that inherits stdout/stderr, record its PID for
+    # cleanup, then emit invalid UTF-8 so _run_command kills only the direct child.
+    script = (
+        "import pathlib, subprocess, sys, time\n"
+        "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(gc.pid))\n"
+        "sys.stderr.buffer.write(b'\\xff\\xfe\\n')\n"
+        "sys.stderr.buffer.flush()\n"
+        "time.sleep(60)\n"
+    )
+    try:
+        with pytest.raises(UnicodeDecodeError):
+            _run_with_watchdog(
+                lambda: _run_command(
+                    [sys.executable, "-c", script], quiet=True, errors="strict"
+                ),
+                spawned_processes,
+                timeout=1.5,
+            )
+    finally:
+        if pid_file.exists():
+            try:
+                os.kill(int(pid_file.read_text().strip()), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
