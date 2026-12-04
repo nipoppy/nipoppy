@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11, <3.16"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -1035,6 +1035,7 @@ doc = [
     { name = "furo" },
     { name = "mdit-py-plugins" },
     { name = "myst-parser" },
+    { name = "packaging" },
     { name = "sphinx", version = "9.0.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
     { name = "sphinx", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13'" },
@@ -1121,6 +1122,7 @@ doc = [
     { name = "furo" },
     { name = "mdit-py-plugins" },
     { name = "myst-parser", specifier = ">=5.1.0" },
+    { name = "packaging" },
     { name = "sphinx" },
     { name = "sphinx-autoapi" },
     { name = "sphinx-click" },
