@@ -13,7 +13,11 @@ import pytest_mock
 from fids import fids
 
 from nipoppy.env import FAKE_SESSION_ID, PROGRAM_VERSION
-from nipoppy.exceptions import FileOperationError, WorkflowError
+from nipoppy.exceptions import (
+    FileOperationError,
+    InvalidArgumentError,
+    WorkflowError,
+)
 from nipoppy.tabular.manifest import Manifest
 from nipoppy.utils import fileops
 from nipoppy.utils.utils import (
@@ -638,3 +642,81 @@ def test_manifest_from_bids_dataset_no_sessions(
     _assert_manifest_creation(
         workflow, participant_ids=["01"], session_ids=[FAKE_SESSION_ID]
     )
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("mode", ["copy", "move", "symlink"])
+class TestHandleBidsSourceInsideBidsDir:
+    """Tests rejecting bids_source paths inside or equal to dpath_bids."""
+
+    @staticmethod
+    def _assert_rejected_without_data_loss(
+        workflow: InitWorkflow,
+        bids_source: Path,
+        mode: str,
+        force: bool,
+    ):
+        dpath_bids = workflow.study.layout.dpath_bids
+        expected_files = sorted(
+            x.relative_to(dpath_bids) for x in dpath_bids.glob("**/*")
+        )
+
+        workflow.bids_source = bids_source
+        workflow.mode = mode
+        workflow.force = force
+
+        with pytest.raises(
+            InvalidArgumentError,
+            match="cannot be the same as or inside the study's BIDS directory",
+        ):
+            workflow._handle_bids_source()
+
+        assert dpath_bids.exists()
+        actual_files = sorted(
+            x.relative_to(dpath_bids) for x in dpath_bids.glob("**/*")
+        )
+        assert actual_files == expected_files
+
+    def test_same_as_bids_dir_raises(
+        self,
+        workflow: InitWorkflow,
+        fake_bids_root: Path,
+        mode: str,
+        force: bool,
+    ):
+        """Test that bids_source equal to dpath_bids raises InvalidArgumentError without data loss."""
+        dpath_bids = workflow.study.layout.dpath_bids
+        shutil.copytree(fake_bids_root, dpath_bids)
+
+        self._assert_rejected_without_data_loss(workflow, dpath_bids, mode, force)
+
+    def test_nested_in_bids_dir_raises(
+        self,
+        workflow: InitWorkflow,
+        fake_bids_root: Path,
+        mode: str,
+        force: bool,
+    ):
+        """Test that bids_source inside dpath_bids raises InvalidArgumentError without data loss."""
+        dpath_bids = workflow.study.layout.dpath_bids
+        shutil.copytree(fake_bids_root, dpath_bids)
+
+        self._assert_rejected_without_data_loss(
+            workflow, dpath_bids / "sub-01", mode, force
+        )
+
+    def test_symlink_to_bids_dir_raises(
+        self,
+        workflow: InitWorkflow,
+        fake_bids_root: Path,
+        tmp_path: Path,
+        mode: str,
+        force: bool,
+    ):
+        """Test that a symlink resolving to dpath_bids raises InvalidArgumentError without data loss."""
+        dpath_bids = workflow.study.layout.dpath_bids
+        shutil.copytree(fake_bids_root, dpath_bids)
+        bids_alias = tmp_path / "bids_alias"
+        bids_alias.symlink_to(dpath_bids)
+
+        self._assert_rejected_without_data_loss(workflow, bids_alias, mode, force)
