@@ -74,6 +74,22 @@ def test_validate_sessions_visits(session_ids, visit_ids, is_valid):
 
 
 @pytest.mark.parametrize(
+    "fpath",
+    [
+        DPATH_TEST_DATA / "manifest1.tsv",
+        DPATH_TEST_DATA / "manifest2.tsv",
+        DPATH_TEST_DATA / "manifest3.tsv",
+        DPATH_TEST_DATA / "manifest4.tsv",
+    ],
+)
+@pytest.mark.parametrize("numexpr_installed", [True, False])
+def test_validate_works_with_numexpr(fpath, mocker, numexpr_installed):
+    mocker.patch("pandas.core.computation.check.NUMEXPR_INSTALLED", numexpr_installed)
+    mocker.patch("pandas.core.computation.expressions.USE_NUMEXPR", numexpr_installed)
+    assert isinstance(Manifest.load(fpath).validate(), Manifest)
+
+
+@pytest.mark.parametrize(
     "data,session_id,expected_count",
     [
         (
