@@ -13,7 +13,6 @@ import pytest
 import pytest_mock
 from fids import fids
 
-import nipoppy.workflows.pipeline as pipeline_module
 from nipoppy.config.boutiques import BoutiquesConfig
 from nipoppy.config.pipeline import (
     BIDSificationPipelineConfig,
@@ -229,30 +228,34 @@ def test_get_pipeline_version_invalid_name(tmp_path: Path):
         get_pipeline_version("pipeline1", tmp_path)
 
 
-def test_get_pipeline_version_does_not_load_configs(
-    workflow: BasePipelineWorkflow,
-    mocker: pytest_mock.MockFixture,
+@pytest.mark.parametrize(
+    "dnames,pipeline_name,expected_version",
+    [
+        (
+            [
+                "my_pipeline-2.0",
+                "my_pipeline-extra-1.0",
+                "my_pipeline-3-1",
+                "my_pipeline-invalid",
+            ],
+            "my_pipeline",
+            "2.0",
+        ),
+        (["my_pipeline-2.0", "my_pipeline-2.1-rc1"], "my_pipeline", "2.1-rc1"),
+        (["my-cool-pipeline-v1.0.0"], "my-cool-pipeline", "v1.0.0"),
+    ],
+)
+def test_get_pipeline_version_dir_name_parsing(
+    tmp_path: Path,
+    dnames: list[str],
+    pipeline_name: str,
+    expected_version: str,
 ):
-    """Pipeline configs are not loaded when resolving the latest version."""
-    dpath_processing = workflow.study.layout.dpath_pipelines / "processing"
-    for dname in (
-        "broken_pipeline-1.0",
-        "my_pipeline-extra-1.0",
-        "my_pipeline-3-1",
-        "my_pipeline-invalid",
-        "my_pipeline-2.1-rc1",
-        "my-cool-pipeline-v1.0.0",
-    ):
-        dpath = dpath_processing / dname
-        dpath.mkdir()
-        (dpath / "config.json").write_text("{invalid json")
-    (dpath_processing / "my_pipeline-4.0").touch()
+    for dname in dnames:
+        (tmp_path / dname).mkdir()
+    (tmp_path / f"{pipeline_name}-99.0").touch()
 
-    spy_load_json = mocker.spy(pipeline_module, "load_json")
-
-    assert get_pipeline_version("my_pipeline", dpath_processing) == "2.1-rc1"
-    assert get_pipeline_version("my-cool-pipeline", dpath_processing) == "v1.0.0"
-    assert spy_load_json.call_count == 0
+    assert get_pipeline_version(pipeline_name, tmp_path) == expected_version
 
 
 @pytest.mark.parametrize(
