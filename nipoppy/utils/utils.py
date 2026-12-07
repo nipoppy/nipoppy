@@ -321,6 +321,6 @@ def is_nipoppy_project(dpath: StrOrPathLike) -> Path | bool:
         candidate = current / NIPOPPY_DIR_NAME
         if candidate.is_dir():
             return current  # Found
-        if current == Path("/"):
-            return False  # Reached root, not found
+        if current == current.parent:
+            return False  # Reached root (e.g. "/" or "C:\"), not found
         current = current.parent
