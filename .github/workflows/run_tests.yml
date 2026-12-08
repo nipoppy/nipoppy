@@ -51,7 +51,7 @@ jobs:
 
     - name: Install package
       run: |
-        uv sync --no-dev --group test
+        uv sync --locked --no-dev --group test
 
     - name: Run non-API tests
       run: |
