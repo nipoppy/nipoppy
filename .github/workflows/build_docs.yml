@@ -40,7 +40,7 @@ jobs:
 
       # Keep `if: github.event_name != 'pull_request'` on every build step below
       # so pull requests do not duplicate Read the Docs builds.
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.1
         if: github.event_name != 'pull_request'
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -49,7 +49,7 @@ jobs:
       # Keep dependency install, pre-build, and Sphinx build steps in sync with .readthedocs.yaml
       - name: Install package with doc dependencies
         if: github.event_name != 'pull_request'
-        run: uv sync --no-dev --group doc
+        run: uv sync --locked --no-dev --group doc
 
       - name: Generate JSON schemas and template configs for docs
         if: github.event_name != 'pull_request'

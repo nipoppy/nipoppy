@@ -306,6 +306,17 @@
       "contributions": [
         "code"
       ]
+    },
+    {
+      "login": "chitrangad-ram-sapate",
+      "name": "Chitrangad Ram Sapate",
+      "avatar_url": "https://avatars.githubusercontent.com/u/237441447?v=4",
+      "profile": "https://github.com/chitrangad-ram-sapate",
+      "contributions": [
+        "code",
+        "test",
+        "bug"
+      ]
     }
   ],
   "commitType": "docs",
