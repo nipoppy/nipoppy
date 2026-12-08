@@ -246,3 +246,8 @@ def test_is_nipoppy_project(
         assert is_nipoppy_project(cwd_path) == Path(dataset_path)
     else:
         assert is_nipoppy_project(cwd_path) is False
+
+
+def test_is_nipoppy_project_filesystem_root(tmp_path: Path):
+    """Test that the search stops at the filesystem root on every platform."""
+    assert is_nipoppy_project(Path(tmp_path.anchor)) is False
