@@ -16,8 +16,8 @@ class DummyExecutor(Executor[None]):
     def _execute(self, items: Sequence[WorkItem]) -> ExecutorResult[None]:
         return ExecutorResult(
             return_code=ReturnCode.SUCCESS,
-            successes=dict.fromkeys(items),
-            failures={},
+            _successes=dict.fromkeys(items),
+            _failures={},
         )
 
 
@@ -44,6 +44,15 @@ class TestExecutorResult:
         with pytest.raises(dataclasses.FrozenInstanceError):
             result.return_code = ReturnCode.FAILURE
 
+    @pytest.mark.parametrize("n_successes,n_failures", [(0, 0), (2, 0), (0, 3), (2, 3)])
+    def test_counts(self, n_successes: int, n_failures: int):
+        """Test that n_success and n_total count the successes and all items."""
+        successes = {WorkItem(f"P{i}", "S1"): None for i in range(n_successes)}
+        failures = {WorkItem(f"P{i}", "S1"): None for i in range(n_failures)}
+        result = ExecutorResult(ReturnCode.SUCCESS, successes, failures)
+        assert result.n_success == n_successes
+        assert result.n_total == n_successes + n_failures
+
 
 class TestExecute:
     @pytest.mark.parametrize(
@@ -58,8 +67,8 @@ class TestExecute:
     def test_valid_items(self, items):
         """Test that valid items are passed through to _execute."""
         result = DummyExecutor().execute(items)
-        assert result.successes == dict.fromkeys(items)
-        assert result.failures == {}
+        assert result._successes == dict.fromkeys(items)
+        assert result._failures == {}
 
     def test_delegates_to_execute(self, mocker: pytest_mock.MockFixture):
         """Test that execute calls _execute with the validated items."""
@@ -68,18 +77,6 @@ class TestExecute:
         items = [WorkItem("01", "1")]
         executor.execute(items)
         spy.assert_called_once_with(items)
-
-    @pytest.mark.parametrize(
-        "items_type", [iter, lambda items: (item for item in items), set]
-    )
-    def test_items_is_not_sequence(self, items_type):
-        """Test that an error is raised when items is not a Sequence."""
-        items = items_type([WorkItem("01", "1"), WorkItem("01", "2")])
-        with pytest.raises(
-            InvalidArgumentError,
-            match="is not an instance of collections.abc.Sequence",
-        ):
-            DummyExecutor().execute(items)
 
     @pytest.mark.parametrize(
         "items",

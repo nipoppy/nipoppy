@@ -21,8 +21,18 @@ class ExecutorResult(Generic[ResultT]):
     """
 
     return_code: ReturnCode
-    successes: dict[WorkItem, ResultT]
-    failures: dict[WorkItem, ResultT]
+    _successes: dict[WorkItem, ResultT]
+    _failures: dict[WorkItem, ResultT]
+
+    @property
+    def n_success(self) -> int:
+        """Number of work items that succeeded."""
+        return len(self._successes)
+
+    @property
+    def n_total(self) -> int:
+        """Total number of work items."""
+        return len(self._successes) + len(self._failures)
 
 
 class Executor(ABC, Generic[ResultT]):
@@ -31,10 +41,6 @@ class Executor(ABC, Generic[ResultT]):
     @final
     def execute(self, items: Sequence[WorkItem]) -> ExecutorResult[ResultT]:
         """Validate and execute a sequence of work items."""
-        if not isinstance(items, Sequence):
-            raise InvalidArgumentError(
-                f"{items=} ({type(items)}) is not an instance of collections.abc.Sequence."  # noqa: E501
-            )
         invalid_items = [item for item in items if not isinstance(item, WorkItem)]
         if invalid_items:
             raise InvalidArgumentError(

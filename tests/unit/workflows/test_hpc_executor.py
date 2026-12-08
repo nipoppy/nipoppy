@@ -152,8 +152,8 @@ class TestExecute:
             dry_run=workflow.dry_run,
         )
         assert result.return_code == ReturnCode.SUCCESS
-        assert result.successes == dict.fromkeys(items, SubmissionStatus.SUBMITTED)
-        assert result.failures == {}
+        assert result._successes == dict.fromkeys(items, SubmissionStatus.SUBMITTED)
+        assert result._failures == {}
 
     @pytest.mark.parametrize(
         "n_submitted,expected_return_code,expected_level,expected_message",
@@ -186,10 +186,10 @@ class TestExecute:
         result = executor.execute(items)
 
         assert result.return_code == expected_return_code
-        assert result.successes == dict.fromkeys(
+        assert result._successes == dict.fromkeys(
             items[:n_submitted], SubmissionStatus.SUBMITTED
         )
-        assert result.failures == dict.fromkeys(
+        assert result._failures == dict.fromkeys(
             items[n_submitted:], SubmissionStatus.NOT_SUBMITTED
         )
         assert any(
@@ -202,8 +202,8 @@ class TestExecute:
         result = executor.execute([])
 
         assert result.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
-        assert result.successes == {}
-        assert result.failures == {}
+        assert result._successes == {}
+        assert result._failures == {}
         mocked_hpc_submitter.submit.assert_not_called()
 
     def test_keeps_input_order(
@@ -217,5 +217,5 @@ class TestExecute:
 
         result = executor.execute(items)
 
-        assert list(result.successes) == items[:2]
-        assert list(result.failures) == items[2:]
+        assert list(result._successes) == items[:2]
+        assert list(result._failures) == items[2:]
