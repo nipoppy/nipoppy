@@ -32,6 +32,20 @@ def test_config(study: Study, mocker: pytest_mock.MockFixture):
     assert str(processed_config.DICOM_DIR_MAP_FILE) == str(study.layout.dpath_root)
 
 
+def test_config_path_with_backslash(study: Study, mocker: pytest_mock.MockFixture):
+    config = get_config(dicom_dir_map_file="[[NIPOPPY_DPATH_ROOT]]/map.tsv")
+    mocker.patch("nipoppy.study.Config.load", return_value=config)
+    # on Windows the path separator is a backslash, which must be escaped in JSON
+    dpath_root = study.layout.dpath_root.parent / "dir\\with\\backslash"
+    mocker.patch.object(study.layout, "dpath_root", new=dpath_root)
+
+    processed_config = study.config
+
+    assert str(processed_config.DICOM_DIR_MAP_FILE) == str(
+        dpath_root.resolve() / "map.tsv"
+    )
+
+
 @pytest.mark.parametrize(
     "property_name,layout_attribute_name,tabular_class",
     [
