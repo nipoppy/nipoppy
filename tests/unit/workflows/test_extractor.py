@@ -113,9 +113,7 @@ def test_proc_pipeline_info(extractor: ExtractionRunner):
 def test_proc_pipeline_info_error(extractor: ExtractionRunner):
     bad_version = "invalid_version"
     extractor.pipeline_config.PROC_DEPENDENCIES[0].VERSION = bad_version
-    with pytest.raises(
-        FileOperationError, match=f"Pipeline config file not found at .* {bad_version}"
-    ):
+    with pytest.raises(FileOperationError, match=f"File not found: .*{bad_version}"):
         extractor.proc_pipeline_info
 
 
