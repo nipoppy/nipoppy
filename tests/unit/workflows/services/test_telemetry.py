@@ -49,12 +49,12 @@ def _reset_telemetry_singleton():
     telemetry_module._telemetry_handler = None
 
 
-@pytest.fixture()
-def _offline_handler(mocker: pytest_mock.MockerFixture):
-    """Make the singleton's handler use an in-memory reader instead of the network."""
-    mocker.patch.object(
-        _TelemetryHandler, "build_default_reader", side_effect=InMemoryMetricReader
-    )
+@pytest.fixture(autouse=True)
+def _offline_handler(mocker: pytest_mock.MockerFixture) -> InMemoryMetricReader:
+    """Make every handler use an in-memory reader instead of the network."""
+    reader = InMemoryMetricReader()
+    mocker.patch.object(_TelemetryHandler, "build_reader", return_value=reader)
+    return reader
 
 
 @pytest.fixture()
@@ -231,7 +231,7 @@ class TestLocation:
     """Recording the user's country in the background."""
 
     def test_record_location_uses_country_lookup(
-        self, mocker: pytest_mock.MockerFixture
+        self, _offline_handler, mocker: pytest_mock.MockerFixture
     ):
         """The country from the lookup is recorded."""
         reader = _offline_handler
@@ -251,7 +251,9 @@ class TestLocation:
         assert points[0].value == 1
         assert len(points[0].attributes["country"]) == 2
 
-    def test_does_not_raise_when_lookup_fails(self, mocker: pytest_mock.MockerFixture):
+    def test_does_not_raise_when_lookup_fails(
+        self, _offline_handler, mocker: pytest_mock.MockerFixture
+    ):
         """If the lookup fails, nothing is recorded and no error is raised."""
         reader = _offline_handler
         handler = _TelemetryHandler()
