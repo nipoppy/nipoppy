@@ -495,6 +495,25 @@ def test_invocation(
     assert workflow.invocation == invocation
 
 
+def test_invocation_json5(tmp_path: Path, workflow: PipelineWorkflow):
+    fpath_invocation = tmp_path / "invocation.json5"
+    fpath_invocation.write_text(
+        """
+// Leading comment
+{
+  /* Block comment */
+  "key1": "val1", // Inline comment
+  "key2": "val2",
+}
+""".strip()
+    )
+
+    workflow.pipeline_step_config.INVOCATION_FILE = fpath_invocation.name
+    workflow.dpath_pipeline_bundle = fpath_invocation.parent
+
+    assert workflow.invocation == {"key1": "val1", "key2": "val2"}
+
+
 def test_invocation_none(workflow: PipelineWorkflow):
     with pytest.raises(ConfigError, match="No invocation file specified for pipeline"):
         workflow.invocation
