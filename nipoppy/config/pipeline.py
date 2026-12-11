@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import functools
+import re
 from abc import ABC
 from typing import Annotated, Any
 
+from packaging.version import InvalidVersion, Version
 from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
+    field_validator,
     model_validator,
 )
 from pydantic_core import to_jsonable_python
@@ -35,6 +38,8 @@ from nipoppy.env import (
 )
 from nipoppy.exceptions import ConfigError
 from nipoppy.utils.utils import apply_substitutions_to_json
+
+PIPELINE_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 
 
 class PipelineInfo(BaseModel):
@@ -97,6 +102,35 @@ class BasePipelineConfig(_SchemaWithContainerConfig, ABC):
             f"latest version is {get_current_schema_version(ConfigType.PIPELINE)}"
         ),
     )
+
+    @field_validator("NAME")
+    @classmethod
+    def check_name(cls, value: str) -> str:
+        """Check that NAME only uses letters, digits, dashes, or underscores."""
+        if PIPELINE_NAME_PATTERN.fullmatch(value) is None:
+            raise ConfigError(
+                f"Invalid pipeline NAME {value!r}: must only contain alphanumeric "
+                "characters, dashes, and underscores"
+            )
+        return value
+
+    @field_validator("VERSION")
+    @classmethod
+    def check_version(cls, value: str) -> str:
+        """Check that VERSION parses cleanly with packaging.version.Version."""
+        if value.strip() != value:
+            raise ConfigError(
+                f"Invalid pipeline VERSION {value!r}: must not have leading or "
+                "trailing whitespace"
+            )
+        try:
+            Version(value)
+        except InvalidVersion as e:
+            raise ConfigError(
+                f"Invalid pipeline VERSION {value!r}: must be a valid version "
+                "(e.g. 1.0.0)"
+            ) from e
+        return value
 
     @model_validator(mode="before")
     @classmethod

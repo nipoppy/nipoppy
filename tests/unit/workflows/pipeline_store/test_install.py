@@ -20,6 +20,7 @@ from nipoppy.env import (
 )
 from nipoppy.exceptions import ConfigError, FileOperationError, WorkflowError
 from nipoppy.layout import DatasetLayout
+from nipoppy.utils.utils import save_json
 from nipoppy.workflows.pipeline_store.install import PipelineInstallWorkflow
 from nipoppy.zenodo_api import ZenodoAPI
 from tests.conftest import TEST_PIPELINE, create_pipeline_config_files, get_config
@@ -575,3 +576,45 @@ def test_download_install_dir_exist(
         else nullcontext()
     ):
         workflow_zenodo.run_main()
+
+
+@pytest.mark.parametrize(
+    "bad_name,bad_version,outside_dname",
+    [
+        ("../../../outside", "1.0.0", "outside-1.0.0"),
+        ("my_pipeline", "../../../../outside", "outside"),
+    ],
+)
+def test_run_main_rejects_path_traversal(
+    tmp_path: Path,
+    workflow: PipelineInstallWorkflow,
+    bad_name: str,
+    bad_version: str,
+    outside_dname: str,
+):
+    workflow.force = True
+
+    # Pre-existing directory outside the study that must NOT be deleted or overwritten
+    dpath_outside = tmp_path / outside_dname
+    dpath_outside.mkdir(parents=True, exist_ok=True)
+    marker_file = dpath_outside / "keep_me.txt"
+    marker_file.write_text("do not delete")
+
+    dpath_malicious_bundle = tmp_path / "malicious_bundle"
+    dpath_malicious_bundle.mkdir(parents=True, exist_ok=True)
+    save_json(
+        {
+            "NAME": bad_name,
+            "VERSION": bad_version,
+            "PIPELINE_TYPE": PipelineTypeEnum.PROCESSING.value,
+            "SCHEMA_VERSION": get_current_schema_version(ConfigType.PIPELINE),
+        },
+        dpath_malicious_bundle / "config.json",
+    )
+    workflow.dpath_pipeline = dpath_malicious_bundle
+
+    with pytest.raises(ConfigError, match="Pipeline configuration file .* is invalid"):
+        workflow.run_main()
+
+    assert marker_file.read_text() == "do not delete"
+    assert not (dpath_outside / "config.json").exists()

@@ -1,7 +1,7 @@
 // Nipoppy will apply string substitutions when this file is loaded,
 // see https://nipoppy.readthedocs.io/en/[[NIPOPPY_VERSION]]/reference/substitutions.html
 {
-    "NAME": "tool name",
+    "NAME": "tool_name",
     "VERSION": "v0.1.0",
     "CONTAINER_INFO": {
         "FILE": "[[NIPOPPY_DPATH_CONTAINERS]]/[[PIPELINE_NAME]]_[[PIPELINE_VERSION]].sif",
