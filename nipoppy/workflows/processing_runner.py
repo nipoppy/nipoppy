@@ -197,8 +197,10 @@ class ProcessingRunner(Runner):
 
         # Conditionally set up PyBIDS database
         if self.pipeline_step_config.GENERATE_PYBIDS_DATABASE:
+            # when simulating, keep the database in memory so that we don't reset
+            # one that a real run may be using
             bids_layout = self.set_up_bids_db(
-                dpath_pybids_db=self.dpath_pipeline_bids_db,
+                dpath_pybids_db=None if self.simulate else self.dpath_pipeline_bids_db,
                 participant_id=participant_id,
                 session_id=session_id,
             )
@@ -248,7 +250,11 @@ class ProcessingRunner(Runner):
 
     def run_cleanup(self):
         """Run pipeline runner cleanup."""
-        if self.n_success == self.n_total:
+        if self.simulate:
+            # a simulation does not write to the working directory, but a real run
+            # for the same pipeline might be using it
+            logger.info("Simulation mode: not removing working / intermediary files.")
+        elif self.n_success == self.n_total:
             if not self.keep_workdir:
                 for dpath in [self.dpath_pipeline_bids_db, self.dpath_pipeline_work]:
                     if dpath.exists():
