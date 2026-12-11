@@ -298,50 +298,60 @@ def test_get_step_config_invalid(valid_data):
 
 
 @pytest.mark.parametrize(
-    "name,version",
-    [
-        ("my_pipeline", "1.0.0"),
-        ("my-pipeline", "v0.1.0"),
-        ("Pipeline123", "24.1.1"),
-        ("A_1-b", "0.1.0rc1"),
-        ("freesurfer", "7.4.1-1"),
-        ("fmriprep", "1.0.0-beta.1"),
-    ],
+    "name",
+    ["my_pipeline", "my-pipeline", "Pipeline123", "A_1-b", "freesurfer", "fmriprep"],
 )
-def test_valid_name_and_version(valid_data, name, version):
-    config = BasePipelineConfig(**{**valid_data, "NAME": name, "VERSION": version})
+def test_valid_name(valid_data, name):
+    config = BasePipelineConfig(**{**valid_data, "NAME": name})
     assert config.NAME == name
+
+
+@pytest.mark.parametrize(
+    "version",
+    ["1.0.0", "v0.1.0", "24.1.1", "0.1.0rc1", "7.4.1-1", "1.0.0-beta.1"],
+)
+def test_valid_version(valid_data, version):
+    config = BasePipelineConfig(**{**valid_data, "VERSION": version})
     assert config.VERSION == version
 
 
 @pytest.mark.parametrize(
-    "field,invalid_value",
+    "name",
     [
-        ("NAME", ""),
-        ("NAME", "tool name"),
-        ("NAME", "my.pipeline"),
-        ("NAME", "."),
-        ("NAME", ".."),
-        ("NAME", "../outside"),
-        ("NAME", "../../outside"),
-        ("NAME", "sub/pipeline"),
-        ("NAME", "sub\\pipeline"),
-        ("NAME", "/abs/pipeline"),
-        ("NAME", "my_pipeline\n"),
-        ("VERSION", ""),
-        ("VERSION", "not_a_version"),
-        ("VERSION", " 1.0.0"),
-        ("VERSION", "1.0.0 "),
-        ("VERSION", "1.0.0\n"),
-        ("VERSION", "."),
-        ("VERSION", ".."),
-        ("VERSION", "../1.0"),
-        ("VERSION", "1.0/../../outside"),
-        ("VERSION", "1.0\\outside"),
-        ("VERSION", "/1.0"),
+        "",
+        "tool name",
+        "my.pipeline",
+        ".",
+        "..",
+        "../outside",
+        "../../outside",
+        "sub/pipeline",
+        "sub\\pipeline",
+        "/abs/pipeline",
+        "my_pipeline\n",
     ],
 )
-def test_invalid_name_or_version(valid_data, field, invalid_value):
-    data = {**valid_data, field: invalid_value}
-    with pytest.raises(ValidationError, match=f"Invalid pipeline {field}"):
-        BasePipelineConfig(**data)
+def test_invalid_name(valid_data, name):
+    with pytest.raises(ValidationError, match="Invalid pipeline NAME"):
+        BasePipelineConfig(**{**valid_data, "NAME": name})
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "",
+        "not_a_version",
+        " 1.0.0",
+        "1.0.0 ",
+        "1.0.0\n",
+        ".",
+        "..",
+        "../1.0",
+        "1.0/../../outside",
+        "1.0\\outside",
+        "/1.0",
+    ],
+)
+def test_invalid_version(valid_data, version):
+    with pytest.raises(ValidationError, match="Invalid pipeline VERSION"):
+        BasePipelineConfig(**{**valid_data, "VERSION": version})
