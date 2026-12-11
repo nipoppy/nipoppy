@@ -109,26 +109,39 @@ def test_run_command_quiet(caplog: pytest.LogCaptureFixture):
     "host_val,custom_env,expected",
     [
         (None, None, "1"),
-        ("0", None, "0"),
+        ("", None, None),
+        ("0", None, None),
+        ("false", None, None),
         (None, {"FOO": "bar"}, "1"),
-        (None, {"TQDM_DISABLE": "0"}, "0"),
+        (None, {"TQDM_DISABLE": "0"}, None),
     ],
 )
 @pytest.mark.no_xdist
 def test_run_command_tqdm_disable(
     host_val: str | None,
     custom_env: dict[str, str] | None,
-    expected: str,
+    expected: str | None,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ):
+    monkeypatch.delenv("FOO", raising=False)
     if host_val is None:
         monkeypatch.delenv("TQDM_DISABLE", raising=False)
     else:
         monkeypatch.setenv("TQDM_DISABLE", host_val)
 
+    original_env = None if custom_env is None else dict(custom_env)
     _run_command(
-        [sys.executable, "-c", "import os; print(os.environ['TQDM_DISABLE'])"],
+        [
+            sys.executable,
+            "-c",
+            (
+                "import os; "
+                "print(repr((os.environ.get('FOO'), os.environ.get('TQDM_DISABLE'))))"
+            ),
+        ],
         env=custom_env,
     )
-    assert f"{LogPrefix.RUN_STDOUT} {expected}" in caplog.text
+    expected_foo = custom_env.get("FOO") if custom_env else None
+    assert f"{LogPrefix.RUN_STDOUT} {(expected_foo, expected)!r}" in caplog.text
+    assert custom_env == original_env

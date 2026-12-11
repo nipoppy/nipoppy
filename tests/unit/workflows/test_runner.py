@@ -2,6 +2,7 @@
 
 import copy
 import json
+import shlex
 from pathlib import Path
 
 import pytest
@@ -531,8 +532,9 @@ def test_process_container_config_no_bindpaths(runner: Runner):
     "host_val,config_val,expected",
     [
         (None, None, "1"),
-        ("0", None, "0"),
-        (None, "0", "0"),
+        ("", None, None),
+        ("0", None, None),
+        (None, "0", None),
         ("0", "1", "1"),
     ],
 )
@@ -541,7 +543,7 @@ def test_process_container_config_tqdm_disable(
     monkeypatch: pytest.MonkeyPatch,
     host_val: str | None,
     config_val: str | None,
-    expected: str,
+    expected: str | None,
 ):
     if host_val is None:
         monkeypatch.delenv("TQDM_DISABLE", raising=False)
@@ -556,5 +558,16 @@ def test_process_container_config_tqdm_disable(
     container_command, container_handler = runner.process_container_config(
         participant_id="01", session_id="BL"
     )
-    assert f"--env TQDM_DISABLE={expected}" in container_command
-    assert f"TQDM_DISABLE={expected}" in container_handler.args
+    if expected is None:
+        assert "TQDM_DISABLE" not in container_command
+        assert all(
+            not arg.startswith("TQDM_DISABLE=") for arg in container_handler.args
+        )
+    else:
+        assert f"TQDM_DISABLE={expected}" in shlex.split(container_command)
+        assert f"TQDM_DISABLE={expected}" in container_handler.args
+
+    if config_val is None:
+        assert (
+            "TQDM_DISABLE" not in runner.pipeline_step_config.CONTAINER_CONFIG.ENV_VARS
+        )

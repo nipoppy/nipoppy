@@ -31,6 +31,17 @@ from nipoppy.utils.utils import (
 
 logger = get_logger()
 
+_TQDM_OPT_OUT_VALUES = frozenset({"", "0", "false"})
+
+
+def _apply_tqdm_disable(env: dict[str, str], default: str = "1") -> None:
+    """Set ``TQDM_DISABLE`` in ``env`` by default, or unset it on opt-out values."""
+    value = env.get("TQDM_DISABLE", default)
+    if value.strip().lower() in _TQDM_OPT_OUT_VALUES:
+        env.pop("TQDM_DISABLE", None)
+    else:
+        env["TQDM_DISABLE"] = value
+
 
 class LogPrefix:
     """Prefixes for logging subprocess output."""
@@ -76,8 +87,8 @@ def _run_command(
 
     The command's stdout and stderr outputs are written to the log
     with special prefixes. ``TQDM_DISABLE=1`` is set in the subprocess
-    environment by default (unless already set) to prevent TQDM progress bars
-    from cluttering logs.
+    environment by default; set ``TQDM_DISABLE`` to ``""``, ``"0"``, or
+    ``"false"`` to unset it and re-enable TQDM progress bars.
 
     If in "dry run" mode, the command is not executed, and the method returns
     the command string. Otherwise, the subprocess.Popen object is returned
@@ -130,7 +141,7 @@ def _run_command(
     if not dry_run:
         env = kwargs.pop("env", None)
         env = os.environ.copy() if env is None else dict(env)
-        env.setdefault("TQDM_DISABLE", "1")
+        _apply_tqdm_disable(env)
 
         process: subprocess.Popen[str] = subprocess.Popen(
             command_or_args,

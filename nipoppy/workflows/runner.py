@@ -19,7 +19,7 @@ from nipoppy.env import ContainerCommandEnum, StrOrPathLike
 from nipoppy.logger import get_logger
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import TEMPLATE_REPLACE_PATTERN, get_pipeline_tag, load_json
-from nipoppy.workflows.base import _run_command
+from nipoppy.workflows.base import _apply_tqdm_disable, _run_command
 from nipoppy.workflows.pipeline import BasePipelineWorkflow
 from nipoppy.workflows.services.boutiques import (
     BoshRunnerCallable,
@@ -271,7 +271,13 @@ class Runner(BasePipelineWorkflow, ABC):
         session_id: str,
         bind_paths: list[StrOrPathLike] | None = None,
     ) -> tuple[str, ContainerHandler]:
-        """Update container config and generate container command."""
+        """Update container config and generate container command.
+
+        When a container ``COMMAND`` is configured, sets ``TQDM_DISABLE=1`` in
+        ``ENV_VARS`` by default (inheriting from ``ENV_VARS`` or the host
+        environment). Setting ``TQDM_DISABLE`` to ``""``, ``"0"``, or
+        ``"false"`` unsets it so TQDM progress bars remain enabled.
+        """
         if bind_paths is None:
             bind_paths = []
 
@@ -304,11 +310,12 @@ class Runner(BasePipelineWorkflow, ABC):
             logger.debug("Updating container config with config from descriptor")
             container_config.merge(boutiques_config.get_container_config())
 
-        # disable TQDM progress bars inside containers by default so they do not
-        # clutter captured logs (can be overridden via ENV_VARS or host env)
-        container_config.ENV_VARS.setdefault(
-            "TQDM_DISABLE", os.environ.get("TQDM_DISABLE", "1")
-        )
+        # disable TQDM progress bars inside containers by default
+        if container_config.COMMAND is not None:
+            _apply_tqdm_disable(
+                container_config.ENV_VARS,
+                default=os.environ.get("TQDM_DISABLE", "1"),
+            )
 
         container_handler = get_container_handler(container_config)
 
