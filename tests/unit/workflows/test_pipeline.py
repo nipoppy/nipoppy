@@ -1251,88 +1251,12 @@ def test_run_main_use_subcohort_empty_file(
         workflow.run_main()
 
 
-@pytest.mark.parametrize(
-    "n_success,n_total,analysis_level,expected_message",
-    [
-        (0, 0, "participant_session", "No participants or sessions to run"),
-        (
-            1,
-            2,
-            "participant_session",
-            "Ran for {0} out of {1} participants or sessions",
-        ),
-        (
-            0,
-            1,
-            "participant_session",
-            "Ran for {0} out of {1} participants or sessions",
-        ),
-        (
-            2,
-            2,
-            "participant_session",
-            "Ran for {0} out of {1} participants or sessions",
-        ),
-        (
-            1,
-            1,
-            "group",
-            "Ran on the entire study",
-        ),
-    ],
-)
-@pytest.mark.no_xdist
-def test_log_summary_message(
-    n_success,
-    n_total,
-    analysis_level,
-    expected_message: str,
-    workflow: PipelineWorkflow,
-    caplog: pytest.LogCaptureFixture,
-):
-    workflow.n_success = n_success
-    workflow.n_total = n_total
-
-    workflow.pipeline_config.STEPS = [
-        ProcPipelineStepConfig(ANALYSIS_LEVEL=analysis_level)
-    ]
-
-    workflow._log_summary_message()
-
-    assert expected_message.format(n_success, n_total) in caplog.text
-
-
-@pytest.mark.no_xdist
-def test_log_summary_message_no_participants_warning(
-    workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture
-):
-    workflow.n_success = 0
-    workflow.n_total = 0
-    workflow._log_summary_message()
-    assert any(
-        record.levelname == "WARNING"
-        and "No participants or sessions to run" in record.message
-        for record in caplog.records
-    ), "Wrong log message or level"
-    assert workflow.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, (
-        "Wrong return code"
-    )
-
-
 class DummyExecutor(Executor[None]):
-    """Executor returning a configurable result."""
-
-    def __init__(self, return_code=ReturnCode.SUCCESS, n_successful=None):
-        self.return_code = return_code
-        self.n_successful = n_successful
+    """Executor where every work item succeeds."""
 
     def _execute(self, items):
-        """Report the configured result."""
-        items = list(items)
-        n = len(items) if self.n_successful is None else self.n_successful
-        return ExecutorResult(
-            self.return_code, dict.fromkeys(items[:n]), dict.fromkeys(items[n:])
-        )
+        """Mark every work item as successful."""
+        return ExecutorResult(ReturnCode.SUCCESS, dict.fromkeys(items), {})
 
 
 def test_init_hpc_write_subcohort():
@@ -1396,51 +1320,76 @@ class TestHandleExecutionStrategy:
 
 class TestRunWithExecutor:
     @pytest.mark.parametrize(
-        "return_code,n_successful,expected_success,expected_total",
+        "return_code,n_success,n_failures",
         [
-            (ReturnCode.SUCCESS, None, 3, 3),
-            (ReturnCode.SUCCESS, 1, 1, 3),
-            (ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, 0, 0, 3),
+            (ReturnCode.SUCCESS, 2, 0),
+            (ReturnCode.PARTIAL_SUCCESS, 1, 1),
+            (ReturnCode.FAILURE, 0, 2),
         ],
     )
     def test_results(
         self,
-        return_code,
-        n_successful,
-        expected_success,
-        expected_total,
+        return_code: ReturnCode,
+        n_success: int,
+        n_failures: int,
         workflow: PipelineWorkflow,
+        mocker: pytest_mock.MockFixture,
     ):
-        """Test that counts and return code are updated from the executor result."""
-        workflow.executor = DummyExecutor(return_code, n_successful)
-        workflow._run_with_executor([("01", "1"), ("01", "2"), ("02", "1")])
+        """Test that counts and return code are taken from the executor result."""
+        successes = [WorkItem(f"s{i}", "1") for i in range(n_success)]
+        failures = [WorkItem(f"f{i}", "1") for i in range(n_failures)]
+        workflow.executor = DummyExecutor()
+        mock_execute = mocker.patch.object(
+            workflow.executor,
+            "execute",
+            return_value=ExecutorResult(
+                return_code, dict.fromkeys(successes), dict.fromkeys(failures)
+            ),
+        )
 
-        assert workflow.n_success == expected_success
-        assert workflow.n_total == expected_total
+        all_items = successes + failures
+        workflow._run_with_executor([tuple(item) for item in all_items])
+
+        mock_execute.assert_called_once_with(all_items)
+        assert workflow.n_success == n_success
+        assert workflow.n_total == n_success + n_failures
         assert workflow.return_code == return_code
 
-    @pytest.mark.no_xdist
     def test_no_participants_sessions(
-        self,
-        workflow: PipelineWorkflow,
-        caplog: pytest.LogCaptureFixture,
-        mocker: pytest_mock.MockFixture,
+        self, workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
     ):
         """Test that empty input warns and skips the executor."""
         workflow.executor = DummyExecutor()
         spy_execute = mocker.spy(workflow.executor, "execute")
+        spy_warn = mocker.spy(workflow, "_warn_no_participants_sessions")
 
         workflow._run_with_executor([])
 
         spy_execute.assert_not_called()
-        assert str(workflow.study.layout.fpath_curation_status) in caplog.text
-        assert "No participants or sessions to run" in caplog.text
+        spy_warn.assert_called_once()
         assert workflow.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
 
 
-class TestLogSummaryMessageExecutor:
+class TestWarnNoParticipantsSessions:
     @pytest.mark.no_xdist
-    def test_silent(self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture):
+    def test_message(
+        self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture
+    ):
+        """Test that the warning points to the curation status file."""
+        workflow._warn_no_participants_sessions()
+        assert any(
+            record.levelname == "WARNING"
+            and "No participants or sessions to run" in record.message
+            and str(workflow.study.layout.fpath_curation_status) in record.message
+            for record in caplog.records
+        )
+
+
+class TestLogSummaryMessage:
+    @pytest.mark.no_xdist
+    def test_silent_with_executor(
+        self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture
+    ):
         """Test that the summary message is silent when an executor is set."""
         workflow.executor = DummyExecutor()
         workflow.n_success = 0
@@ -1452,6 +1401,92 @@ class TestLogSummaryMessageExecutor:
 
         assert caplog.text == ""
         assert workflow.return_code == ReturnCode.SUCCESS
+
+    @pytest.mark.parametrize(
+        "n_success,n_total,analysis_level,expected_message",
+        [
+            (0, 0, "participant_session", "No participants or sessions to run"),
+            (
+                1,
+                2,
+                "participant_session",
+                "Ran for {0} out of {1} participants or sessions",
+            ),
+            (
+                0,
+                1,
+                "participant_session",
+                "Ran for {0} out of {1} participants or sessions",
+            ),
+            (
+                2,
+                2,
+                "participant_session",
+                "Ran for {0} out of {1} participants or sessions",
+            ),
+            (
+                1,
+                1,
+                "group",
+                "Ran on the entire study",
+            ),
+        ],
+    )
+    @pytest.mark.no_xdist
+    def test_message(
+        self,
+        n_success,
+        n_total,
+        analysis_level,
+        expected_message: str,
+        workflow: PipelineWorkflow,
+        caplog: pytest.LogCaptureFixture,
+    ):
+        """Test the summary message for local runs."""
+        workflow.n_success = n_success
+        workflow.n_total = n_total
+
+        workflow.pipeline_config.STEPS = [
+            ProcPipelineStepConfig(ANALYSIS_LEVEL=analysis_level)
+        ]
+
+        workflow._log_summary_message()
+
+        assert expected_message.format(n_success, n_total) in caplog.text
+
+    @pytest.mark.no_xdist
+    def test_no_participants_warning(
+        self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture
+    ):
+        """Test that no participants logs a warning and sets the return code."""
+        workflow.n_success = 0
+        workflow.n_total = 0
+        workflow._log_summary_message()
+        assert any(
+            record.levelname == "WARNING"
+            and "No participants or sessions to run" in record.message
+            for record in caplog.records
+        ), "Wrong log message or level"
+        assert workflow.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, (
+            "Wrong return code"
+        )
+
+    @pytest.mark.no_xdist
+    def test_write_subcohort(
+        self,
+        workflow: PipelineWorkflow,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ):
+        """Test that the subcohort message replaces the no-participants warning."""
+        workflow.write_subcohort = tmp_path / "subcohort.tsv"
+
+        workflow.n_success = 0
+        workflow.n_total = 0
+        workflow._log_summary_message()
+
+        assert "No participants or sessions to run" not in caplog.text
+        assert "Wrote subcohort to" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -1527,20 +1562,6 @@ def test_check_filter_args_compatibility_error(
 
     with pytest.raises(InvalidArgumentError, match=re.escape(expected_message)):
         workflow._check_filter_args_compatibility()
-
-
-@pytest.mark.no_xdist
-def test_log_summary_message_write_subcohort(
-    workflow: PipelineWorkflow, tmp_path: Path, caplog: pytest.LogCaptureFixture
-):
-    workflow.write_subcohort = tmp_path / "subcohort.tsv"
-
-    workflow.n_success = 0
-    workflow.n_total = 0
-    workflow._log_summary_message()
-
-    assert "No participants or sessions to run" not in caplog.text
-    assert "Wrote subcohort to" in caplog.text
 
 
 @pytest.mark.parametrize(
