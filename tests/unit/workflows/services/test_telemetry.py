@@ -197,13 +197,14 @@ class TestCommandCompletion:
         "return_code",
         [ReturnCode.SUCCESS, ReturnCode.UNKNOWN_FAILURE],
     )
-    def test_status_mapping(self, return_code):
+    @pytest.mark.parametrize("dry_run", [True, False])
+    def test_status_mapping(self, return_code, dry_run):
         """A finished command is counted with its name, status and return code."""
         reader = InMemoryMetricReader()
         handler = _TelemetryHandler(metric_reader=reader)
         handler.initialize()
 
-        handler.record_command_completion("run", return_code)
+        handler.record_command_completion("run", return_code, dry_run=dry_run)
 
         points = _data_points(reader, "commands.completed")
         assert len(points) == 1
@@ -211,6 +212,7 @@ class TestCommandCompletion:
         assert points[0].attributes["command"] == "run"
         assert points[0].attributes["status"] == return_code.name
         assert points[0].attributes["return_code"] == str(return_code.value)
+        assert points[0].attributes["dry_run"] == str(dry_run).lower()
 
     def test_does_not_raise_when_recording_fails(
         self, mocker: pytest_mock.MockerFixture
@@ -231,8 +233,9 @@ class TestCommandCompletion:
 class TestLocation:
     """Recording the user's country in the background."""
 
+    @pytest.mark.parametrize("dry_run", [True, False])
     def test_record_location_uses_country_lookup(
-        self, mocker: pytest_mock.MockerFixture
+        self, mocker: pytest_mock.MockerFixture, dry_run
     ):
         """The country from the lookup is recorded."""
         reader = InMemoryMetricReader()
@@ -243,7 +246,7 @@ class TestLocation:
             "nipoppy.workflows.services.telemetry._get_user_country",
             return_value="CA",
         )
-        handler.record_location_async()
+        handler.record_location_async(dry_run=dry_run)
         handler._location_thread.join(timeout=5)
 
         mocked_get_user_country.assert_called_once()
@@ -251,6 +254,7 @@ class TestLocation:
         assert len(points) == 1
         assert points[0].value == 1
         assert len(points[0].attributes["country"]) == 2
+        assert points[0].attributes["dry_run"] == str(dry_run).lower()
 
     def test_does_not_raise_when_lookup_fails(self, mocker: pytest_mock.MockerFixture):
         """If the lookup fails, nothing is recorded and no error is raised."""
