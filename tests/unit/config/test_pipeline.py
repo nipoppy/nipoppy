@@ -295,3 +295,72 @@ def test_get_step_config_invalid(valid_data):
     )
     with pytest.raises(ValueError, match="not found in pipeline"):
         pipeline_config.get_step_config("invalid_step")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["my_pipeline", "my-pipeline", "Pipeline123"],
+)
+def test_valid_name(valid_data, name):
+    config = BasePipelineConfig(**{**valid_data, "NAME": name})
+    assert config.NAME == name
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "1.0.0",
+        "v0.1.0",
+        "24.1.1",
+        "0.1.0rc1",
+        "7.4.1-1",
+        "1.0.0-beta.1",
+        "1.0.0+build.1",
+        "1.0.0-alpha+001",
+    ],
+)
+def test_valid_version(valid_data, version):
+    config = BasePipelineConfig(**{**valid_data, "VERSION": version})
+    assert config.VERSION == version
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "tool name",
+        "my.pipeline",
+        ".",
+        "..",
+        "../outside",
+        "../../outside",
+        "sub/pipeline",
+        "sub\\pipeline",
+        "/abs/pipeline",
+        "my_pipeline\n",
+    ],
+)
+def test_invalid_name(valid_data, name):
+    with pytest.raises(ValidationError, match="Invalid pipeline NAME"):
+        BasePipelineConfig(**{**valid_data, "NAME": name})
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "",
+        "not_a_version",
+        " 1.0.0",
+        "1.0.0 ",
+        "1.0.0\n",
+        ".",
+        "..",
+        "../1.0",
+        "1.0/../../outside",
+        "1.0\\outside",
+        "/1.0",
+    ],
+)
+def test_invalid_version(valid_data, version):
+    with pytest.raises(ValidationError, match="Invalid pipeline VERSION"):
+        BasePipelineConfig(**{**valid_data, "VERSION": version})

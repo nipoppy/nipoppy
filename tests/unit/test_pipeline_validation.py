@@ -42,7 +42,7 @@ def valid_config_data():
     """Minimal data for a valid BasePipelineConfig."""
     return {
         "NAME": "test_pipeline",
-        "VERSION": "test_version",
+        "VERSION": "1.0.0",
         "SCHEMA_VERSION": get_current_schema_version(ConfigType.PIPELINE),
     }
 
