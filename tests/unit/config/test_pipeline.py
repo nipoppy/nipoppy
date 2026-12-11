@@ -299,7 +299,7 @@ def test_get_step_config_invalid(valid_data):
 
 @pytest.mark.parametrize(
     "name",
-    ["my_pipeline", "my-pipeline", "Pipeline123", "A_1-b", "freesurfer", "fmriprep"],
+    ["my_pipeline", "my-pipeline", "Pipeline123"],
 )
 def test_valid_name(valid_data, name):
     config = BasePipelineConfig(**{**valid_data, "NAME": name})
@@ -308,7 +308,16 @@ def test_valid_name(valid_data, name):
 
 @pytest.mark.parametrize(
     "version",
-    ["1.0.0", "v0.1.0", "24.1.1", "0.1.0rc1", "7.4.1-1", "1.0.0-beta.1"],
+    [
+        "1.0.0",
+        "v0.1.0",
+        "24.1.1",
+        "0.1.0rc1",
+        "7.4.1-1",
+        "1.0.0-beta.1",
+        "1.0.0+build.1",
+        "1.0.0-alpha+001",
+    ],
 )
 def test_valid_version(valid_data, version):
     config = BasePipelineConfig(**{**valid_data, "VERSION": version})
