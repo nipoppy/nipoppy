@@ -612,17 +612,19 @@ def test_download_install_dir_exist(
 
 
 @pytest.mark.parametrize(
-    "bad_name,bad_version,outside_dname",
+    "name,version,outside_dname",
     [
-        ("../../../outside", "1.0.0", "outside-1.0.0"),
-        ("my_pipeline", "../../../../outside", "outside"),
+        pytest.param("../../../outside", "1.0.0", "outside-1.0.0", id="malicious_name"),
+        pytest.param(
+            "my_pipeline", "../../../../outside", "outside", id="malicious_version"
+        ),
     ],
 )
 def test_run_main_rejects_path_traversal(
     tmp_path: Path,
     workflow: PipelineInstallWorkflow,
-    bad_name: str,
-    bad_version: str,
+    name: str,
+    version: str,
     outside_dname: str,
 ):
     workflow.force = True
@@ -637,8 +639,8 @@ def test_run_main_rejects_path_traversal(
     dpath_malicious_bundle.mkdir(parents=True, exist_ok=True)
     save_json(
         {
-            "NAME": bad_name,
-            "VERSION": bad_version,
+            "NAME": name,
+            "VERSION": version,
             "PIPELINE_TYPE": PipelineTypeEnum.PROCESSING.value,
             "SCHEMA_VERSION": get_current_schema_version(ConfigType.PIPELINE),
         },
