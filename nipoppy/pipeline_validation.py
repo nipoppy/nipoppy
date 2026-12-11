@@ -205,8 +205,8 @@ def _check_pipeline_files(
                 logger.log(
                     level=log_level,
                     msg=(
-                        "\tChecking PyBIDS ignore patterns file:",
-                        step.PYBIDS_IGNORE_FILE,
+                        "\tChecking PyBIDS ignore patterns file: "
+                        f"{step.PYBIDS_IGNORE_FILE}"
                     ),
                 )
                 fpath_pybids_ignore = dpath_bundle / step.PYBIDS_IGNORE_FILE
