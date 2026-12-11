@@ -138,14 +138,14 @@ wheels = [
 
 [[package]]
 name = "bids-validator-deno"
-version = "3.0.2"
+version = "3.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "deno" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/51/a9/99478a37eac0b8a55f5608b193301adb5754bcba7b097a2404b7d411fb3d/bids_validator_deno-3.0.2.tar.gz", hash = "sha256:a1580cfa6f3320eff3551cb5af10916f4962a9365e76d39b9155a75470c8a45b", size = 142592, upload-time = "2026-09-18T16:26:33.88Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/51/14/ba0c63ae4d0bdc31338b52cc15900d1d841b69b76fb0e523bdcc39475529/bids_validator_deno-3.1.0.tar.gz", hash = "sha256:3456345cc1f4242c59ccb54af557b0b70974f2e747dbde778ce69b24da13f54c", size = 146539, upload-time = "2026-12-02T21:00:41.125Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e2/2c/f93f3600283d4440d4a413f46bd4a5a8dbda5b3a137f4adff7c0ead34cf8/bids_validator_deno-3.0.2-py3-none-any.whl", hash = "sha256:2607e11f18c7da5d788771e474a9cf0c95ed044cb6c3824e57faf45a02eeb5cd", size = 4385643, upload-time = "2026-09-18T16:26:32.123Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/2c/e231e9d4e10efc732798223bf4b5bf19d7104ff6108e1223ccfde7203510/bids_validator_deno-3.1.0-py3-none-any.whl", hash = "sha256:a1a9e6dad0d851823053cc4fbd196e5f7de54d51b1db83516a043a3de9b82080", size = 4400136, upload-time = "2026-12-02T21:00:39.216Z" },
 ]
 
 [[package]]
