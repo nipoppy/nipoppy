@@ -24,7 +24,7 @@ from nipoppy.env import (
     PipelineTypeEnum,
     StrOrPathLike,
 )
-from nipoppy.exceptions import FileOperationError, LayoutError
+from nipoppy.exceptions import LayoutError
 from nipoppy.utils.utils import FPATH_DEFAULT_LAYOUT, get_pipeline_tag, load_json
 
 
@@ -191,13 +191,6 @@ class DatasetLayout(Base):
     dname_pipeline_output = "output"
     dname_pipeline_idp = "idp"
 
-    # pipeline store subdirectories
-    pipeline_type_to_dname_map = {
-        PipelineTypeEnum.BIDSIFICATION: "bidsification",
-        PipelineTypeEnum.PROCESSING: "processing",
-        PipelineTypeEnum.EXTRACTION: "extraction",
-    }
-
     # file names
     fname_pipeline_config = "config.json"
 
@@ -218,16 +211,12 @@ class DatasetLayout(Base):
 
         Raises
         ------
-        FileNotFoundError
+        FileOperationError
             If ``fpath_config`` does not exist.
         """
         # use the default layout if none is specified
         if fpath_config is None:
             fpath_config = FPATH_DEFAULT_LAYOUT
-
-        fpath_config = Path(fpath_config)
-        if not fpath_config.exists():
-            raise FileOperationError(f"Layout config file not found: {fpath_config}")
 
         # load the config
         config = LayoutConfig(**load_json(fpath_config))
@@ -430,7 +419,7 @@ class DatasetLayout(Base):
 
     def get_dpath_pipeline_store(self, pipeline_type: PipelineTypeEnum) -> Path:
         """Return the path to the pipeline store directory."""
-        return self.dpath_pipelines / self.pipeline_type_to_dname_map[pipeline_type]
+        return self.dpath_pipelines / pipeline_type.value
 
     def get_dpath_pipeline_bundle(
         self, pipeline_type: PipelineTypeEnum, pipeline_name: str, pipeline_version: str

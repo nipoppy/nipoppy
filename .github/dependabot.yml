@@ -10,6 +10,20 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
+    labels:
+      - "T.2 - Maintenance"
+      - "bot"
+    commit-message:
+      prefix: "[MAINT] "
+
+  - package-ecosystem: "uv"
+    directory: "/" # Location of package manifests
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
     labels:
       - "T.2 - Maintenance"
       - "bot"
