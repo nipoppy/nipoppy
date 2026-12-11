@@ -55,7 +55,7 @@ class Runner(BasePipelineWorkflow, ABC):
     def generate_cli_command(
         self, participant_id: str | None, session_id: str | None
     ) -> list[str]:
-        """Generate the CLI command reproducing this run for a participant-session pair.
+        """Generate the CLI command to run this workflow on a participant-session pair.
 
         Skips the --simulate, --hpc, --write-subcohort and --dry-run options.
 

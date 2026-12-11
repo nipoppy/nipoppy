@@ -403,7 +403,7 @@ def test_process_container_config_no_bindpaths(runner: Runner):
 
 class TestGenerateCliCommand:
     @pytest.mark.parametrize(
-        "kwargs,expected_suffix",
+        "kwargs,expected_tokens",
         [
             (
                 {"participant_id": "P01", "session_id": "1"},
@@ -415,7 +415,7 @@ class TestGenerateCliCommand:
             ),
         ],
     )
-    def test_command(self, kwargs: dict, expected_suffix: list[str], runner: Runner):
+    def test_command(self, kwargs: dict, expected_tokens: list[str], runner: Runner):
         """Test that the CLI command has the expected tokens in order."""
         expected = [
             PROGRAM_NAME,
@@ -426,7 +426,7 @@ class TestGenerateCliCommand:
             runner.pipeline_name,
             "--pipeline-version",
             runner.pipeline_version,
-            *expected_suffix,
+            *expected_tokens,
         ]
         assert runner.generate_cli_command(**kwargs) == expected
 

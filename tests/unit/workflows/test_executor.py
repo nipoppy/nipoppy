@@ -87,7 +87,7 @@ class TestExecute:
             "01",
         ],
     )
-    def test_item_is_not_work_item(self, items):
+    def test_error_if_not_work_item(self, items):
         """Test that an error is raised when an item is not a WorkItem."""
         with pytest.raises(
             InvalidArgumentError, match="All items must be instances of WorkItem"
