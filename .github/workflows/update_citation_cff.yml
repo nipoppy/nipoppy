@@ -10,21 +10,27 @@ jobs:
   update_version_and_open_pr:
     if: '!github.event.release.prerelease'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
 
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     - name: Generate a token
       id: generate-token
-      uses: actions/create-github-app-token@v3
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
       with:
         client-id: ${{ vars.NIPOPPY_BOT_CLIENT_ID }}
         private-key: ${{ secrets.NIPOPPY_BOT_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
 
     - name: Get latest release version
       id: get-release
-      uses: pozetroninc/github-action-get-latest-release@v0.8.0
+      uses: pozetroninc/github-action-get-latest-release@2a61c339ea7ef0a336d1daa35ef0cb1418e7676c # v0.8.0
       with:
         repository: ${{ github.repository }}
         excludes: prerelease, draft
@@ -32,7 +38,7 @@ jobs:
 
     - name: Update CITATION.cff and open pull request
       # Note: this removes blank lines from the CITATION.cff file
-      uses: fjogeleit/yaml-update-action@v0.17.0
+      uses: fjogeleit/yaml-update-action@dffe9a5223d84653c13374032382f6bb5de8e5ef # v0.17.0
       with:
         valueFile: CITATION.cff
         propertyPath: version
