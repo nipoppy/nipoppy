@@ -251,7 +251,7 @@ class BaseWorkflow(Base, ABC):
         finally:
             if self._telemetry is not None:
                 self._telemetry.record_command_completion(
-                    self.name, return_code, dry_run=self.dry_run
+                    self.name, self.return_code, dry_run=self.dry_run
                 )
 
     def run_and_exit(self):
