@@ -25,6 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 0 }}
+
       - name: Check Read the Docs build status
         if: github.event_name == 'pull_request'
         env:
@@ -32,59 +36,10 @@ jobs:
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RTD_CONTEXT: docs/readthedocs.org:nipoppy
-        run: |
-          timeout_seconds=600
-          interval_seconds=15
-          elapsed=0
-
-          echo "Waiting for Read the Docs status (${RTD_CONTEXT}) on ${HEAD_SHA}..."
-          while true; do
-            if status_json=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/status" 2>&1); then
-              state=$(jq -r --arg ctx "$RTD_CONTEXT" '[.statuses[] | select(.context == $ctx)] | first | .state // ""' <<< "$status_json")
-              description=$(jq -r --arg ctx "$RTD_CONTEXT" '[.statuses[] | select(.context == $ctx)] | first | .description // ""' <<< "$status_json")
-              target_url=$(jq -r --arg ctx "$RTD_CONTEXT" '[.statuses[] | select(.context == $ctx)] | first | .target_url // ""' <<< "$status_json")
-
-              case "$state" in
-                success)
-                  echo "Read the Docs build succeeded: ${description}"
-                  [ -n "$target_url" ] && echo "Preview: ${target_url}"
-                  exit 0
-                  ;;
-                failure|error)
-                  echo "::error::Read the Docs build failed (${state}): ${description}"
-                  [ -n "$target_url" ] && echo "Build URL: ${target_url}"
-                  exit 1
-                  ;;
-                pending)
-                  echo "[${elapsed}s] Read the Docs build is pending..."
-                  ;;
-                "")
-                  echo "[${elapsed}s] Waiting for Read the Docs status to be reported..."
-                  ;;
-                *)
-                  echo "[${elapsed}s] Unexpected Read the Docs status state '${state}'..."
-                  ;;
-              esac
-            else
-              echo "[${elapsed}s] Warning: failed to query commit status: ${status_json}"
-            fi
-
-            if [ "$elapsed" -ge "$timeout_seconds" ]; then
-              echo "::error::Timed out after ${timeout_seconds}s waiting for Read the Docs status (${RTD_CONTEXT})."
-              exit 1
-            fi
-
-            sleep "$interval_seconds"
-            elapsed=$((elapsed + interval_seconds))
-          done
+        run: bash .github/scripts/wait_for_rtd_status.sh
 
       # Keep `if: github.event_name != 'pull_request'` on every build step below
       # so pull requests do not duplicate Read the Docs builds.
-      - uses: actions/checkout@v7
-        if: github.event_name != 'pull_request'
-        with:
-          fetch-depth: 0
-
       - uses: astral-sh/setup-uv@v10.4.1
         if: github.event_name != 'pull_request'
         with:
