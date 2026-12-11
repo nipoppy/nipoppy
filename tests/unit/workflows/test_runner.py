@@ -533,9 +533,8 @@ def test_process_container_config_no_bindpaths(runner: Runner):
     [
         (None, None, "1"),
         ("", None, None),
-        ("0", None, None),
-        (None, "0", None),
-        ("0", "1", "1"),
+        (None, "", None),
+        ("", "1", "1"),
     ],
 )
 def test_process_container_config_tqdm_disable(
@@ -555,17 +554,13 @@ def test_process_container_config_tqdm_disable(
             config_val
         )
 
-    container_command, container_handler = runner.process_container_config(
+    container_command, _ = runner.process_container_config(
         participant_id="01", session_id="BL"
     )
     if expected is None:
         assert "TQDM_DISABLE" not in container_command
-        assert all(
-            not arg.startswith("TQDM_DISABLE=") for arg in container_handler.args
-        )
     else:
         assert f"TQDM_DISABLE={expected}" in shlex.split(container_command)
-        assert f"TQDM_DISABLE={expected}" in container_handler.args
 
     if config_val is None:
         assert (

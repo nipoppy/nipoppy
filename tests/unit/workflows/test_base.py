@@ -110,10 +110,8 @@ def test_run_command_quiet(caplog: pytest.LogCaptureFixture):
     [
         (None, None, "1"),
         ("", None, None),
-        ("0", None, None),
-        ("false", None, None),
         (None, {"FOO": "bar"}, "1"),
-        (None, {"TQDM_DISABLE": "0"}, None),
+        (None, {"TQDM_DISABLE": ""}, None),
     ],
 )
 @pytest.mark.no_xdist

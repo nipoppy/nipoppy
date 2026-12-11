@@ -271,13 +271,7 @@ class Runner(BasePipelineWorkflow, ABC):
         session_id: str,
         bind_paths: list[StrOrPathLike] | None = None,
     ) -> tuple[str, ContainerHandler]:
-        """Update container config and generate container command.
-
-        When a container ``COMMAND`` is configured, sets ``TQDM_DISABLE=1`` in
-        ``ENV_VARS`` by default (inheriting from ``ENV_VARS`` or the host
-        environment). Setting ``TQDM_DISABLE`` to ``""``, ``"0"``, or
-        ``"false"`` unsets it so TQDM progress bars remain enabled.
-        """
+        """Update container config and generate container command."""
         if bind_paths is None:
             bind_paths = []
 
@@ -310,7 +304,6 @@ class Runner(BasePipelineWorkflow, ABC):
             logger.debug("Updating container config with config from descriptor")
             container_config.merge(boutiques_config.get_container_config())
 
-        # disable TQDM progress bars inside containers by default
         if container_config.COMMAND is not None:
             _apply_tqdm_disable(
                 container_config.ENV_VARS,

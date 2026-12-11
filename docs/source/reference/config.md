@@ -28,7 +28,7 @@ Fields for configuring image processing pipelines, container runtimes, and high-
 
     The configuration options include the command to call the container executable, command-line arguments, and environment variables. See [here](<config-schema>) for the auto-generated schema.
 
-    By default, Nipoppy sets `TQDM_DISABLE=1` for subprocesses and containers so TQDM progress bars do not clutter logs. To re-enable them, set `TQDM_DISABLE` to `""`, `"0"`, or `"false"` in `ENV_VARS` or in the host environment (Nipoppy will unset `TQDM_DISABLE` for the subprocess or container).
+    By default, Nipoppy sets `TQDM_DISABLE=1` for subprocesses and containers so TQDM progress bars do not clutter logs. To re-enable them, set `TQDM_DISABLE` to an empty string (`""`) in `ENV_VARS` or in the host environment (Nipoppy will unset it; any non-empty string disables TQDM progress bars).
 
 `HPC_PREAMBLE`
     Command(s) to include at the top of the {term}`HPC` job submission file
