@@ -1,17 +1,15 @@
 ---
 # Automatically request a reviewer once a PR is ready for review (non-draft,
-# non-WIP) and both the "Run tests" workflow (.github/workflows/run_tests.yml)
-# and the "pre-commit.ci - pr" commit status have passed for the PR's head
-# commit. External link checks are intentionally excluded so transient external
-# failures do not block review assignment. Uses a narrowly scoped NIPOPPY_BOT
-# token solely for requesting reviewers so the resulting review_requested event
-# triggers project_automation.yml.
+# non-WIP) and both all required checks (`gh pr checks --required`) and the
+# "pre-commit.ci - pr" commit status have passed for the PR's head commit.
+# Uses a narrowly scoped NIPOPPY_BOT token solely for requesting reviewers so
+# the resulting review_requested event triggers project_automation.yml.
 name: Auto-assign reviewer
 
 on:
   workflow_run:
-    # Must match the workflow name in .github/workflows/run_tests.yml
-    workflows: ["Run tests"]
+    # Must match workflow names in .github/workflows/run_tests.yml and build_docs.yml
+    workflows: ["Run tests", "Build documentation"]
     types: [completed]
   # Triggers on all commit statuses; non-matching contexts/states are skipped by job if:
   status: {}
@@ -20,6 +18,7 @@ on:
 
 permissions:
   actions: read
+  checks: read
   contents: read
   issues: read
   pull-requests: read
@@ -30,8 +29,6 @@ env:
   REVIEWERS: ${{ vars.AUTO_ASSIGN_REVIEWERS || 'michellewang,mathdugre' }}
   # Number of reviewers to assign per PR
   NUMBER_OF_REVIEWERS: "1"
-  # Workflow file whose pull_request run must succeed before assigning a reviewer
-  TEST_WORKFLOW_FILE: "run_tests.yml"
   # Commit status context that must succeed before assigning a reviewer
   PRE_COMMIT_CONTEXT: "pre-commit.ci - pr"
 
@@ -43,9 +40,12 @@ jobs:
       github.repository == 'nipoppy/nipoppy' && (
         (
           github.event_name == 'workflow_run' &&
-          github.event.workflow_run.path == '.github/workflows/run_tests.yml' &&
+          (
+            github.event.workflow_run.path == '.github/workflows/run_tests.yml' ||
+            github.event.workflow_run.path == '.github/workflows/build_docs.yml'
+          ) &&
           github.event.workflow_run.event == 'pull_request' &&
-          github.event.workflow_run.conclusion == 'success'
+          github.event.workflow_run.conclusion != 'skipped'
         ) || (
           github.event_name == 'status' &&
           github.event.context == 'pre-commit.ci - pr' &&

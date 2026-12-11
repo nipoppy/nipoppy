@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Automatically assign a reviewer to a PR when it is ready and checks pass.
 
-Intended to be invoked from ``.github/workflows/auto_assign_reviewer.yml`` on
-``workflow_run`` (``Run tests``), ``status`` (``pre-commit.ci - pr``), and
-``pull_request_target`` (``ready_for_review`` / WIP removal ``edited``) events.
-Uses Python standard library modules only so it runs without extra installs.
+Invoked from ``.github/workflows/auto_assign_reviewer.yml`` on ``workflow_run``
+(``Run tests``, ``Build documentation``), ``status`` (``pre-commit.ci - pr``),
+and ``pull_request_target`` (``ready_for_review`` / WIP-removal ``edited``)
+events. Uses Python standard library modules and the GitHub CLI (``gh``) only.
 """
 
 from __future__ import annotations
@@ -13,38 +13,30 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-DEFAULT_API_URL = "https://api.github.com"
 DEFAULT_PRE_COMMIT_CONTEXT = "pre-commit.ci - pr"
-DEFAULT_TEST_WORKFLOW_FILE = "run_tests.yml"
 MAINTAINER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
-NEXT_LINK_RE = re.compile(r'<([^>]+)>;\s*rel="next"')
+PASSING_BUCKETS = frozenset({"pass", "skipping"})
 POSITIVE_INT_RE = re.compile(r"^[1-9]\d*$")
 WIP_RE = re.compile(r"\bWIP\b", re.IGNORECASE)
 
+GhRunner = Callable[..., subprocess.CompletedProcess[str]]
 
-class GitHubAPIError(RuntimeError):
-    """Error raised when a GitHub REST API request fails.
 
-    Parameters
-    ----------
-    status : int
-        HTTP status code returned by the API.
-    message : str
-        Error message from the API response.
-    """
+class GhError(RuntimeError):
+    """Error raised when a ``gh`` CLI invocation fails."""
 
-    def __init__(self, status: int, message: str) -> None:
-        super().__init__(f"GitHub API error {status}: {message}")
-        self.status = status
-        self.message = message
+    def __init__(self, returncode: int, stderr: str) -> None:
+        message = stderr.strip() or f"gh exited with status {returncode}"
+        super().__init__(message)
+        self.returncode = returncode
+        self.stderr = message
 
 
 @dataclass(frozen=True)
@@ -57,8 +49,12 @@ class Config:
     reviewers: tuple[str, ...]
     reviewer_logins: frozenset[str]
     number_of_reviewers: int
-    test_workflow_file: str
     pre_commit_context: str
+
+    @property
+    def full_repo(self) -> str:
+        """Return ``owner/repo``."""
+        return f"{self.owner}/{self.repo}"
 
 
 def _sanitize_annotation(message: str) -> str:
@@ -81,150 +77,57 @@ def log_error(message: str) -> None:
     print(f"::error::{_sanitize_annotation(message)}", file=sys.stderr)
 
 
-class GitHubClient:
-    """Minimal GitHub REST API client built on ``urllib.request``.
+def default_gh_runner(
+    args: list[str], *, token: str, input_data: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Execute ``gh`` with ``GH_TOKEN`` set to ``token``."""
+    env = {**os.environ, "GH_TOKEN": token}
+    return subprocess.run(
+        ["gh", *args],
+        input=input_data,
+        text=True,
+        capture_output=True,
+        env=env,
+        check=False,
+    )
 
-    Parameters
-    ----------
-    token : str
-        Bearer token used to authenticate API requests.
-    api_url : str, optional
-        Base URL of the GitHub REST API.
-    timeout : int, optional
-        Request timeout in seconds.
-    """
 
-    def __init__(
-        self,
-        token: str,
-        api_url: str = DEFAULT_API_URL,
-        timeout: int = 30,
-    ) -> None:
-        self.token = token
-        self.api_url = api_url.rstrip("/")
-        self._api_origin = self._origin(self.api_url)
-        if not all(self._api_origin):
-            raise ValueError(f"Invalid GitHub API URL: {api_url!r}")
-        self.timeout = timeout
+def gh_json(
+    runner: GhRunner,
+    args: list[str],
+    *,
+    token: str,
+    input_data: str | None = None,
+) -> Any:
+    """Run a ``gh`` command and parse its JSON stdout."""
+    proc = runner(args, token=token, input_data=input_data)
+    if proc.returncode != 0:
+        raise GhError(proc.returncode, proc.stderr)
+    if not proc.stdout.strip():
+        return None
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError as err:
+        raise GhError(proc.returncode, f"Invalid JSON from gh: {err}") from err
 
-    @staticmethod
-    def _origin(url: str) -> tuple[str, str]:
-        parsed = urllib.parse.urlparse(url)
-        return (parsed.scheme.lower(), parsed.netloc.lower())
 
-    def _build_url(self, path: str, params: dict[str, Any] | None = None) -> str:
-        url = f"{self.api_url}/{path.lstrip('/')}"
-        if params:
-            query = urllib.parse.urlencode(params)
-            url = f"{url}?{query}"
-        return url
-
-    def request(
-        self,
-        method: str,
-        url: str,
-        *,
-        json_body: dict[str, Any] | None = None,
-    ) -> tuple[Any, dict[str, str]]:
-        """Send an HTTP request to the GitHub API and return decoded JSON.
-
-        Parameters
-        ----------
-        method : str
-            HTTP verb (e.g., ``"GET"``, ``"POST"``).
-        url : str
-            Absolute URL for the request.
-        json_body : dict of str to Any, optional
-            Optional JSON payload for write requests.
-
-        Returns
-        -------
-        tuple[Any, dict[str, str]]
-            Parsed JSON body and lowercased response headers.
-        """
-        if self._origin(url) != self._api_origin:
-            raise ValueError(f"Refusing to send token to untrusted URL: {url}")
-
-        headers = {
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "nipoppy-auto-assign-reviewer",
-            "X-GitHub-Api-Version": "2022-11-28",
-        }
-        data: bytes | None = None
-        if json_body is not None:
-            headers["Content-Type"] = "application/json"
-            data = json.dumps(json_body).encode("utf-8")
-
-        req = urllib.request.Request(url, data=data, headers=headers, method=method)
-        req.add_unredirected_header("Authorization", f"Bearer {self.token}")
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                raw = resp.read().decode("utf-8")
-                parsed = json.loads(raw) if raw else None
-                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
-                return parsed, resp_headers
-        except urllib.error.HTTPError as err:
-            raw_err = err.read().decode("utf-8", errors="replace")
-            message = raw_err or str(err)
-            try:
-                err_payload = json.loads(raw_err)
-                if isinstance(err_payload, dict) and err_payload.get("message"):
-                    message = str(err_payload["message"])
-            except json.JSONDecodeError:
-                pass
-            raise GitHubAPIError(err.code, message) from err
-
-    def get_json(self, path: str, *, params: dict[str, Any] | None = None) -> Any:
-        """Send a GET request and return the decoded JSON body."""
-        data, _ = self.request("GET", self._build_url(path, params))
-        return data
-
-    def post_json(self, path: str, payload: dict[str, Any]) -> Any:
-        """Send a POST request with a JSON payload and return decoded JSON."""
-        data, _ = self.request("POST", self._build_url(path), json_body=payload)
-        return data
-
-    def paginate(
-        self,
-        path: str,
-        *,
-        params: dict[str, Any] | None = None,
-        items_key: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """Collect all pages from a paginated GitHub REST endpoint.
-
-        Parameters
-        ----------
-        path : str
-            API path relative to ``api_url``.
-        params : dict of str to Any, optional
-            Query parameters; ``per_page=100`` is added by default.
-        items_key : str, optional
-            Dictionary key containing items when the endpoint wraps results
-            in an object (e.g., ``"workflow_runs"`` or ``"statuses"``).
-
-        Returns
-        -------
-        list of dict
-            Concatenated items across all pages.
-        """
-        query = {"per_page": 100, **(params or {})}
-        url: str | None = self._build_url(path, query)
-        results: list[dict[str, Any]] = []
-
-        while url:
-            data, headers = self.request("GET", url)
-            if items_key is not None:
-                page_items = data.get(items_key, []) if isinstance(data, dict) else []
-            else:
-                page_items = data if isinstance(data, list) else []
-            results.extend(page_items)
-
-            link_header = headers.get("link", "")
-            match = NEXT_LINK_RE.search(link_header)
-            url = match.group(1) if match else None
-
-        return results
+def gh_paginate(
+    runner: GhRunner,
+    endpoint: str,
+    *,
+    token: str,
+    items_key: str | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch all pages from a GitHub REST endpoint via ``gh api --paginate``."""
+    pages = gh_json(runner, ["api", "--paginate", "--slurp", endpoint], token=token)
+    results: list[dict[str, Any]] = []
+    for page in pages or []:
+        if items_key is not None:
+            if isinstance(page, dict):
+                results.extend(page.get(items_key) or [])
+        elif isinstance(page, list):
+            results.extend(page)
+    return results
 
 
 def parse_reviewers(raw: str) -> tuple[tuple[str, ...], frozenset[str]]:
@@ -261,13 +164,8 @@ def load_config(env: dict[str, str]) -> Config:
         raise ValueError(
             f'Invalid NUMBER_OF_REVIEWERS: "{raw_count}" (expected a positive integer).'
         )
-    number_of_reviewers = int(raw_count)
 
     reviewers, reviewer_logins = parse_reviewers(env.get("REVIEWERS", ""))
-    test_workflow_file = (
-        env.get("TEST_WORKFLOW_FILE", DEFAULT_TEST_WORKFLOW_FILE).strip()
-        or DEFAULT_TEST_WORKFLOW_FILE
-    )
     pre_commit_context = (
         env.get("PRE_COMMIT_CONTEXT", DEFAULT_PRE_COMMIT_CONTEXT).strip()
         or DEFAULT_PRE_COMMIT_CONTEXT
@@ -279,16 +177,9 @@ def load_config(env: dict[str, str]) -> Config:
         event_name=event_name,
         reviewers=reviewers,
         reviewer_logins=reviewer_logins,
-        number_of_reviewers=number_of_reviewers,
-        test_workflow_file=test_workflow_file,
+        number_of_reviewers=int(raw_count),
         pre_commit_context=pre_commit_context,
     )
-
-
-def pick_reviewers(candidates: list[str], count: int) -> list[str]:
-    """Randomly sample up to ``count`` reviewers without replacement."""
-    sample_size = min(count, len(candidates))
-    return secrets.SystemRandom().sample(candidates, sample_size)
 
 
 def should_skip_event(config: Config, payload: dict[str, Any]) -> str | None:
@@ -303,11 +194,14 @@ def should_skip_event(config: Config, payload: dict[str, Any]) -> str | None:
         return None
 
     if config.event_name == "workflow_run":
-        run = payload.get("workflow_run") or {}
-        if run.get("event") != "pull_request" or run.get("conclusion") != "success":
+        run_obj = payload.get("workflow_run") or {}
+        if (
+            run_obj.get("event") != "pull_request"
+            or run_obj.get("conclusion") == "skipped"
+        ):
             return (
-                f'Workflow run event="{run.get("event")}", '
-                f'conclusion="{run.get("conclusion")}"; skipping.'
+                f'Workflow run event="{run_obj.get("event")}", '
+                f'conclusion="{run_obj.get("conclusion")}"; skipping.'
             )
         return None
 
@@ -329,45 +223,157 @@ def _quote(value: str) -> str:
     return urllib.parse.quote(value, safe="")
 
 
-def have_tests_passed(client: GitHubClient, config: Config, head_sha: str) -> bool:
-    """Check whether the latest pull_request Run tests run succeeded."""
-    workflow_id = _quote(config.test_workflow_file)
-    path = (
-        f"/repos/{_quote(config.owner)}/{_quote(config.repo)}"
-        f"/actions/workflows/{workflow_id}/runs"
+def resolve_candidate_pr_numbers(
+    runner: GhRunner, config: Config, payload: dict[str, Any], token: str
+) -> list[int]:
+    """Resolve open PR numbers associated with the triggering event."""
+    if config.event_name == "pull_request_target":
+        return [int(payload["pull_request"]["number"])]
+
+    repo_prefix = f"repos/{_quote(config.owner)}/{_quote(config.repo)}"
+
+    if config.event_name == "status":
+        sha = payload.get("sha")
+        if not sha:
+            log_info("Status event is missing commit SHA; skipping.")
+            return []
+        open_prs = gh_paginate(
+            runner, f"{repo_prefix}/pulls?state=open&per_page=100", token=token
+        )
+        return [
+            int(pr["number"])
+            for pr in open_prs
+            if (pr.get("head") or {}).get("sha") == sha
+        ]
+
+    run_obj = payload["workflow_run"]
+    repo_url = (payload.get("repository") or {}).get("url")
+    pull_requests = run_obj.get("pull_requests") or []
+    if pull_requests:
+        same_repo_numbers = list(
+            dict.fromkeys(
+                int(pr["number"])
+                for pr in pull_requests
+                if not repo_url
+                or not ((pr.get("base") or {}).get("repo") or {}).get("url")
+                or pr["base"]["repo"]["url"] == repo_url
+            )
+        )
+        if same_repo_numbers:
+            return same_repo_numbers
+
+    # GitHub leaves workflow_run.pull_requests empty for fork PRs.
+    head_owner = ((run_obj.get("head_repository") or {}).get("owner") or {}).get(
+        "login"
     )
-    runs = client.paginate(
-        path,
-        params={"head_sha": head_sha, "event": "pull_request"},
-        items_key="workflow_runs",
-    )
-    if not runs:
+    head_branch = run_obj.get("head_branch")
+    if not head_owner or not head_branch:
         log_info(
-            f'No "{config.test_workflow_file}" pull_request run found for {head_sha}.'
+            f"Workflow run #{run_obj.get('id')} has no associated PRs and "
+            "missing head repository/branch info; skipping."
+        )
+        return []
+
+    head_query = urllib.parse.urlencode(
+        {"state": "open", "head": f"{head_owner}:{head_branch}", "per_page": 100}
+    )
+    open_prs = gh_paginate(runner, f"{repo_prefix}/pulls?{head_query}", token=token)
+    return [
+        int(pr["number"])
+        for pr in open_prs
+        if (pr.get("head") or {}).get("sha") == run_obj.get("head_sha")
+    ]
+
+
+def expected_required_contexts(
+    runner: GhRunner, config: Config, base_ref: str, token: str
+) -> set[str]:
+    """Return required status check contexts from repository rulesets."""
+    if not base_ref:
+        return set()
+    endpoint = (
+        f"repos/{_quote(config.owner)}/{_quote(config.repo)}"
+        f"/rules/branches/{_quote(base_ref)}?per_page=100"
+    )
+    rules = gh_paginate(runner, endpoint, token=token)
+    contexts: set[str] = set()
+    for rule in rules:
+        if not isinstance(rule, dict) or rule.get("type") != "required_status_checks":
+            continue
+        params = rule.get("parameters") or {}
+        for check in params.get("required_status_checks") or []:
+            context = check.get("context")
+            if context:
+                contexts.add(context)
+    return contexts
+
+
+def required_checks_passed(
+    runner: GhRunner, config: Config, pr_number: int, base_ref: str, token: str
+) -> bool:
+    """Return True if all branch-protection required checks pass for the PR."""
+    proc = runner(
+        [
+            "pr",
+            "checks",
+            str(pr_number),
+            "--repo",
+            config.full_repo,
+            "--required",
+            "--json",
+            "name,bucket,state",
+        ],
+        token=token,
+    )
+    if proc.returncode != 0:
+        if "no checks reported" in proc.stderr.lower() or (
+            "no required checks reported" in proc.stderr.lower()
+        ):
+            log_info(f"PR #{pr_number} has no required checks reported yet; skipping.")
+            return False
+        raise GhError(proc.returncode, proc.stderr)
+
+    try:
+        checks = json.loads(proc.stdout) if proc.stdout.strip() else []
+    except json.JSONDecodeError as err:
+        raise GhError(proc.returncode, f"Invalid JSON from gh: {err}") from err
+    if not checks:
+        log_info(f"PR #{pr_number} has no required checks reported yet; skipping.")
+        return False
+
+    expected = expected_required_contexts(runner, config, base_ref, token)
+    reported_names = {c.get("name") for c in checks}
+    missing = sorted(expected - reported_names)
+    if missing:
+        log_info(
+            f"PR #{pr_number} missing required check(s) "
+            f"({', '.join(missing)}); skipping."
         )
         return False
 
-    latest_run = max(runs, key=lambda run: run["id"])
-    if (
-        latest_run.get("status") != "completed"
-        or latest_run.get("conclusion") != "success"
-    ):
+    not_passing = [
+        f"{c.get('name')}={c.get('state')}"
+        for c in checks
+        if c.get("bucket") not in PASSING_BUCKETS
+    ]
+    if not_passing:
         log_info(
-            f'Latest "{config.test_workflow_file}" run (#{latest_run["id"]}) '
-            f'for {head_sha} has status="{latest_run.get("status")}", '
-            f'conclusion="{latest_run.get("conclusion")}".'
+            f"PR #{pr_number} required checks not all passing "
+            f"({', '.join(not_passing)}); skipping."
         )
         return False
     return True
 
 
-def has_pre_commit_passed(client: GitHubClient, config: Config, head_sha: str) -> bool:
-    """Check whether the pre-commit.ci commit status succeeded on head_sha."""
-    path = (
-        f"/repos/{_quote(config.owner)}/{_quote(config.repo)}"
-        f"/commits/{_quote(head_sha)}/status"
+def pre_commit_passed(
+    runner: GhRunner, config: Config, head_sha: str, token: str
+) -> bool:
+    """Return True if the pre-commit.ci commit status succeeded on head_sha."""
+    endpoint = (
+        f"repos/{_quote(config.owner)}/{_quote(config.repo)}"
+        f"/commits/{_quote(head_sha)}/status?per_page=100"
     )
-    statuses = client.paginate(path, items_key="statuses")
+    statuses = gh_paginate(runner, endpoint, token=token, items_key="statuses")
     matching = [
         status
         for status in statuses
@@ -389,65 +395,6 @@ def has_pre_commit_passed(client: GitHubClient, config: Config, head_sha: str) -
     return True
 
 
-def resolve_candidate_pr_numbers(
-    client: GitHubClient, config: Config, payload: dict[str, Any]
-) -> list[int]:
-    """Resolve open PR numbers associated with the triggering event."""
-    if config.event_name == "pull_request_target":
-        return [int(payload["pull_request"]["number"])]
-
-    pulls_path = f"/repos/{_quote(config.owner)}/{_quote(config.repo)}/pulls"
-
-    if config.event_name == "status":
-        sha = payload.get("sha")
-        if not sha:
-            log_info("Status event is missing commit SHA; skipping.")
-            return []
-        open_prs = client.paginate(pulls_path, params={"state": "open"})
-        return [
-            int(pr["number"])
-            for pr in open_prs
-            if (pr.get("head") or {}).get("sha") == sha
-        ]
-
-    # workflow_run event
-    run = payload["workflow_run"]
-    repo_url = (payload.get("repository") or {}).get("url")
-    pull_requests = run.get("pull_requests") or []
-    if pull_requests:
-        same_repo_numbers = list(
-            dict.fromkeys(
-                int(pr["number"])
-                for pr in pull_requests
-                if not repo_url
-                or not ((pr.get("base") or {}).get("repo") or {}).get("url")
-                or pr["base"]["repo"]["url"] == repo_url
-            )
-        )
-        if same_repo_numbers:
-            return same_repo_numbers
-
-    # GitHub leaves workflow_run.pull_requests empty for fork PRs.
-    head_owner = ((run.get("head_repository") or {}).get("owner") or {}).get("login")
-    head_branch = run.get("head_branch")
-    if not head_owner or not head_branch:
-        log_info(
-            f"Workflow run #{run.get('id')} has no associated PRs and "
-            "missing head repository/branch info; skipping."
-        )
-        return []
-
-    open_prs = client.paginate(
-        pulls_path,
-        params={"state": "open", "head": f"{head_owner}:{head_branch}"},
-    )
-    return [
-        int(pr["number"])
-        for pr in open_prs
-        if (pr.get("head") or {}).get("sha") == run.get("head_sha")
-    ]
-
-
 def _expected_head_sha(config: Config, payload: dict[str, Any]) -> str | None:
     if config.event_name == "workflow_run":
         return (payload.get("workflow_run") or {}).get("head_sha")
@@ -456,26 +403,18 @@ def _expected_head_sha(config: Config, payload: dict[str, Any]) -> str | None:
     return None
 
 
-def _has_human_requested_reviewer(pr: dict[str, Any]) -> bool:
-    has_user = any(
-        reviewer.get("type") != "Bot"
-        for reviewer in (pr.get("requested_reviewers") or [])
-    )
-    has_team = bool(pr.get("requested_teams"))
-    return has_user or has_team
-
-
 def _has_maintainer_review(
-    client: GitHubClient,
+    runner: GhRunner,
     config: Config,
     pr_number: int,
     author_login: str | None,
+    token: str,
 ) -> bool:
-    path = (
-        f"/repos/{_quote(config.owner)}/{_quote(config.repo)}/pulls/{pr_number}/reviews"
+    endpoint = (
+        f"repos/{_quote(config.owner)}/{_quote(config.repo)}"
+        f"/pulls/{pr_number}/reviews?per_page=100"
     )
-    reviews = client.paginate(path)
-    for review in reviews:
+    for review in gh_paginate(runner, endpoint, token=token):
         user = review.get("user")
         if not user or user.get("type") == "Bot":
             continue
@@ -491,13 +430,13 @@ def _has_maintainer_review(
 
 
 def _had_human_reviewer_removed(
-    client: GitHubClient, config: Config, pr_number: int
+    runner: GhRunner, config: Config, pr_number: int, token: str
 ) -> bool:
-    path = (
-        f"/repos/{_quote(config.owner)}/{_quote(config.repo)}/issues/{pr_number}/events"
+    endpoint = (
+        f"repos/{_quote(config.owner)}/{_quote(config.repo)}"
+        f"/issues/{pr_number}/events?per_page=100"
     )
-    events = client.paginate(path)
-    for event in events:
+    for event in gh_paginate(runner, endpoint, token=token):
         if event.get("event") != "review_request_removed":
             continue
         if event.get("requested_team"):
@@ -508,32 +447,12 @@ def _had_human_reviewer_removed(
     return False
 
 
-def _all_required_checks_passed(
-    client: GitHubClient, config: Config, pr_number: int, head_sha: str
-) -> bool:
-    if config.event_name != "workflow_run" and not have_tests_passed(
-        client, config, head_sha
-    ):
-        log_info(f"PR #{pr_number} tests have not passed for {head_sha}; skipping.")
-        return False
-
-    if config.event_name != "status" and not has_pre_commit_passed(
-        client, config, head_sha
-    ):
-        log_info(
-            f'PR #{pr_number} "{config.pre_commit_context}" has not passed '
-            f"for {head_sha}; skipping."
-        )
-        return False
-
-    return True
-
-
 def _check_pr_eligibility(
-    read_client: GitHubClient,
+    runner: GhRunner,
     config: Config,
     payload: dict[str, Any],
     pr: dict[str, Any],
+    token: str,
 ) -> str | None:
     """Return a skip reason if the PR is not eligible for assignment."""
     pr_number = pr["number"]
@@ -554,66 +473,87 @@ def _check_pr_eligibility(
     if WIP_RE.search(pr.get("title") or ""):
         return f"PR #{pr_number} title contains WIP; skipping."
 
-    if _has_human_requested_reviewer(pr):
+    has_human_req = any(
+        reviewer.get("type") != "Bot"
+        for reviewer in (pr.get("requested_reviewers") or [])
+    ) or bool(pr.get("requested_teams"))
+    if has_human_req:
         return f"PR #{pr_number} already has requested reviewer(s); skipping."
 
     author_login = ((pr.get("user") or {}).get("login") or "").lower() or None
-    if _has_maintainer_review(read_client, config, pr_number, author_login):
+    if _has_maintainer_review(runner, config, pr_number, author_login, token):
         return f"PR #{pr_number} already has review(s); skipping."
 
-    if _had_human_reviewer_removed(read_client, config, pr_number):
+    if _had_human_reviewer_removed(runner, config, pr_number, token):
         return f"PR #{pr_number} previously had a reviewer removed; skipping."
 
     return None
 
 
 def assign_reviewer_for_pr(
-    read_client: GitHubClient,
-    write_client: GitHubClient,
+    runner: GhRunner,
     config: Config,
     payload: dict[str, Any],
     pull_number: int,
+    *,
+    read_token: str,
+    write_token: str,
 ) -> list[str]:
-    """Check eligibility and request reviewer(s) for a single PR.
-
-    Returns
-    -------
-    list of str
-        Reviewer logins requested for the PR (empty if skipped).
-    """
-    pr_path = f"/repos/{_quote(config.owner)}/{_quote(config.repo)}/pulls/{pull_number}"
-    pr = read_client.get_json(pr_path)
+    """Check eligibility and request reviewer(s) for a single PR."""
+    pr_endpoint = (
+        f"repos/{_quote(config.owner)}/{_quote(config.repo)}/pulls/{pull_number}"
+    )
+    pr = gh_json(runner, ["api", pr_endpoint], token=read_token)
     pr_number = pr["number"]
 
-    skip_reason = _check_pr_eligibility(read_client, config, payload, pr)
+    skip_reason = _check_pr_eligibility(runner, config, payload, pr, read_token)
     if skip_reason:
         log_info(skip_reason)
         return []
 
     head_sha = (pr.get("head") or {}).get("sha", "")
-    if not _all_required_checks_passed(read_client, config, pr_number, head_sha):
+    base_ref = (pr.get("base") or {}).get("ref", "")
+    if not required_checks_passed(runner, config, pr_number, base_ref, read_token):
+        return []
+
+    # Re-verify head SHA to avoid mixing checks from a newer commit with pre-commit.
+    refreshed_pr = gh_json(runner, ["api", pr_endpoint], token=read_token)
+    if (refreshed_pr.get("head") or {}).get("sha") != head_sha:
+        log_info(f"PR #{pr_number} head SHA changed during check lookup; skipping.")
+        return []
+
+    if config.event_name != "status" and not pre_commit_passed(
+        runner, config, head_sha, read_token
+    ):
+        log_info(
+            f'PR #{pr_number} "{config.pre_commit_context}" has not passed '
+            f"for {head_sha}; skipping."
+        )
         return []
 
     author_login = ((pr.get("user") or {}).get("login") or "").lower() or None
-    eligible = [
-        reviewer for reviewer in config.reviewers if reviewer.lower() != author_login
-    ]
+    eligible = [r for r in config.reviewers if r.lower() != author_login]
     if not eligible:
         log_info(f"No eligible reviewers for PR #{pr_number}; skipping.")
         return []
 
-    selected = pick_reviewers(eligible, config.number_of_reviewers)
+    selected = secrets.SystemRandom().sample(
+        eligible, min(config.number_of_reviewers, len(eligible))
+    )
     try:
-        write_client.post_json(
-            f"{pr_path}/requested_reviewers", {"reviewers": selected}
+        gh_json(
+            runner,
+            ["api", "-X", "POST", f"{pr_endpoint}/requested_reviewers", "--input", "-"],
+            token=write_token,
+            input_data=json.dumps({"reviewers": selected}),
         )
         log_info(f"Requested reviewer(s) for PR #{pr_number}: {', '.join(selected)}")
         return selected
-    except GitHubAPIError as err:
-        if err.status == 422:
+    except GhError as err:
+        if "HTTP 422" in err.stderr:
             log_warning(
                 f"Could not request reviewer(s) [{', '.join(selected)}] "
-                f"for PR #{pr_number}: {err.message}"
+                f"for PR #{pr_number}: {err.stderr}"
             )
             return []
         raise
@@ -623,27 +563,9 @@ def run(
     env: dict[str, str],
     payload: dict[str, Any],
     *,
-    read_client: GitHubClient | None = None,
-    write_client: GitHubClient | None = None,
+    runner: GhRunner = default_gh_runner,
 ) -> int:
-    """Execute the auto-assign reviewer workflow logic.
-
-    Parameters
-    ----------
-    env : dict of str to str
-        Environment variable mapping.
-    payload : dict of str to Any
-        Parsed GitHub Actions event payload.
-    read_client : GitHubClient, optional
-        Client for read-only API calls (defaults to ``GITHUB_TOKEN``).
-    write_client : GitHubClient, optional
-        Client for requesting reviewers (defaults to ``APP_TOKEN``).
-
-    Returns
-    -------
-    int
-        Process exit code (``0`` on success, ``1`` on configuration error).
-    """
+    """Execute the auto-assign reviewer workflow logic."""
     try:
         config = load_config(env)
     except ValueError as err:
@@ -659,22 +581,21 @@ def run(
         log_info("No reviewers configured; skipping.")
         return 0
 
-    api_url = env.get("GITHUB_API_URL", "").strip() or DEFAULT_API_URL
-    if read_client is None:
-        github_token = env.get("GITHUB_TOKEN", "").strip()
-        if not github_token:
-            log_error("Missing GITHUB_TOKEN environment variable.")
-            return 1
-        read_client = GitHubClient(github_token, api_url=api_url)
+    read_token = env.get("GITHUB_TOKEN", "").strip()
+    if not read_token:
+        log_error("Missing GITHUB_TOKEN environment variable.")
+        return 1
 
-    if write_client is None:
-        app_token = env.get("APP_TOKEN", "").strip()
-        if not app_token:
-            log_error("Missing APP_TOKEN environment variable.")
-            return 1
-        write_client = GitHubClient(app_token, api_url=api_url)
+    write_token = env.get("APP_TOKEN", "").strip()
+    if not write_token:
+        log_error("Missing APP_TOKEN environment variable.")
+        return 1
 
-    pr_numbers = resolve_candidate_pr_numbers(read_client, config, payload)
+    try:
+        pr_numbers = resolve_candidate_pr_numbers(runner, config, payload, read_token)
+    except GhError as err:
+        log_error(f"Failed resolving candidate PRs: {err}")
+        return 1
     if not pr_numbers:
         log_info("No matching open pull requests found.")
         return 0
@@ -683,9 +604,14 @@ def run(
     for pull_number in pr_numbers:
         try:
             assign_reviewer_for_pr(
-                read_client, write_client, config, payload, pull_number
+                runner,
+                config,
+                payload,
+                pull_number,
+                read_token=read_token,
+                write_token=write_token,
             )
-        except GitHubAPIError as err:
+        except GhError as err:
             log_error(f"Failed processing PR #{pull_number}: {err}")
             exit_code = 1
     return exit_code

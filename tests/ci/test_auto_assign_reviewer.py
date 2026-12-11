@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -28,76 +30,124 @@ mod = _load_module()
 REPO_URL = "https://api.github.com/repos/nipoppy/nipoppy"
 
 
-class FakeClient:
-    """In-memory stub implementing the subset of GitHubClient used in tests."""
+class FakeGh:
+    """In-memory stub simulating ``gh`` CLI calls."""
 
     def __init__(
         self,
         *,
         prs: dict[int, dict[str, Any]] | None = None,
+        pr_refreshes: dict[int, dict[str, Any]] | None = None,
         open_prs: list[dict[str, Any]] | None = None,
         reviews: dict[int, list[dict[str, Any]]] | None = None,
         events: dict[int, list[dict[str, Any]]] | None = None,
-        workflow_runs: list[dict[str, Any]] | None = None,
+        required_checks: list[dict[str, Any]] | None = None,
+        required_checks_error: tuple[int, str] | None = None,
+        required_rules: list[dict[str, Any]] | None = None,
         statuses: list[dict[str, Any]] | None = None,
-        post_error: Exception | None = None,
+        post_errors: dict[int, tuple[int, str]] | None = None,
+        resolve_error: tuple[int, str] | None = None,
     ) -> None:
         self.prs = prs or {}
+        self.pr_refreshes = pr_refreshes or {}
+        self._pr_get_counts: dict[int, int] = {}
         self.open_prs = open_prs or []
         self.reviews = reviews or {}
         self.events = events or {}
-        self.workflow_runs = workflow_runs or []
+        self.required_checks = required_checks
+        self.required_checks_error = required_checks_error
+        self.required_rules = required_rules or []
         self.statuses = statuses or []
-        self.post_error = post_error
-        self.post_calls: list[tuple[str, dict[str, Any]]] = []
-        self.get_calls: list[tuple[str, dict[str, Any] | None]] = []
+        self.post_errors = post_errors or {}
+        self.resolve_error = resolve_error
+        self.post_calls: list[tuple[str, dict[str, Any], str]] = []
+        self.calls: list[tuple[list[str], str]] = []
 
-    def get_json(self, path: str, *, params: dict[str, Any] | None = None) -> Any:
-        """Return stubbed JSON for a GET request."""
-        self.get_calls.append((path, params))
-        if path.startswith("/repos/nipoppy/nipoppy/pulls/"):
-            pr_number = int(path.rsplit("/", 1)[-1])
-            return self.prs[pr_number]
-        raise AssertionError(f"Unexpected get_json path: {path}")
+    def _ok(self, args: list[str], data: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            ["gh", *args], 0, stdout=json.dumps(data), stderr=""
+        )
 
-    def post_json(self, path: str, payload: dict[str, Any]) -> Any:
-        """Record a stubbed POST request or raise configured error."""
-        if self.post_error is not None:
-            raise self.post_error
-        self.post_calls.append((path, payload))
-        return {}
+    def _err(
+        self, args: list[str], code: int, stderr: str
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            ["gh", *args], code, stdout="", stderr=stderr
+        )
 
-    def paginate(
-        self,
-        path: str,
-        *,
-        params: dict[str, Any] | None = None,
-        items_key: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """Return stubbed items for a paginated endpoint."""
-        self.get_calls.append((path, params))
-        if path == "/repos/nipoppy/nipoppy/pulls":
-            return list(self.open_prs)
+    def _handle_paginated(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+        endpoint = args[3]
+        path = endpoint.split("?", 1)[0]
+        if path == "repos/nipoppy/nipoppy/pulls":
+            if self.resolve_error is not None:
+                return self._err(args, *self.resolve_error)
+            return self._ok(args, [self.open_prs])
+        if path.startswith("repos/nipoppy/nipoppy/rules/branches/"):
+            return self._ok(args, [self.required_rules])
         if path.endswith("/reviews"):
-            pr_number = int(path.split("/")[-2])
-            return list(self.reviews.get(pr_number, []))
+            return self._ok(args, [self.reviews.get(int(path.split("/")[-2]), [])])
         if path.endswith("/events"):
-            pr_number = int(path.split("/")[-2])
-            return list(self.events.get(pr_number, []))
-        if path.endswith("/runs") and items_key == "workflow_runs":
-            return list(self.workflow_runs)
-        if path.endswith("/status") and items_key == "statuses":
-            return list(self.statuses)
-        raise AssertionError(f"Unexpected paginate path: {path}")
+            return self._ok(args, [self.events.get(int(path.split("/")[-2]), [])])
+        if path.endswith("/status"):
+            return self._ok(args, [{"statuses": self.statuses}])
+        raise AssertionError(f"Unexpected paginated endpoint: {endpoint}")
+
+    def _handle_get(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+        endpoint = args[1]
+        if endpoint.startswith("repos/nipoppy/nipoppy/pulls/"):
+            pr_number = int(endpoint.rsplit("/", 1)[-1])
+            count = self._pr_get_counts.get(pr_number, 0)
+            self._pr_get_counts[pr_number] = count + 1
+            if count > 0 and pr_number in self.pr_refreshes:
+                return self._ok(args, self.pr_refreshes[pr_number])
+            return self._ok(args, self.prs[pr_number])
+        raise AssertionError(f"Unexpected api endpoint: {endpoint}")
+
+    def __call__(
+        self,
+        args: list[str],
+        *,
+        token: str,
+        input_data: str | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        """Dispatch stubbed ``gh`` commands."""
+        self.calls.append((args, token))
+
+        if args[:2] == ["pr", "checks"]:
+            if self.required_checks_error is not None:
+                return self._err(args, *self.required_checks_error)
+            checks = (
+                self.required_checks
+                if self.required_checks is not None
+                else _passing_required_checks()
+            )
+            return self._ok(args, checks)
+
+        if args[:3] == ["api", "-X", "POST"]:
+            endpoint = args[3]
+            pr_number = int(endpoint.split("/")[-2])
+            if pr_number in self.post_errors:
+                return self._err(args, *self.post_errors[pr_number])
+            self.post_calls.append((endpoint, json.loads(input_data or "{}"), token))
+            return self._ok(args, {})
+
+        if args[:3] == ["api", "--paginate", "--slurp"]:
+            return self._handle_paginated(args)
+
+        if args[0] == "api" and len(args) == 2:
+            return self._handle_get(args)
+
+        raise AssertionError(f"Unexpected gh command: {args}")
 
 
 def _base_env(event_name: str, **overrides: str) -> dict[str, str]:
     env = {
         "GITHUB_REPOSITORY": "nipoppy/nipoppy",
         "GITHUB_EVENT_NAME": event_name,
+        "GITHUB_TOKEN": "ghs_read_token",
+        "APP_TOKEN": "ghs_app_token",
         "REVIEWERS": "michellewang,mathdugre",
         "NUMBER_OF_REVIEWERS": "1",
-        "TEST_WORKFLOW_FILE": "run_tests.yml",
         "PRE_COMMIT_CONTEXT": "pre-commit.ci - pr",
     }
     env.update(overrides)
@@ -111,6 +161,7 @@ def _make_pr(
     draft: bool = False,
     title: str = "[ENH] Example change",
     head_sha: str = "abc123",
+    base_ref: str = "main",
     author: str = "mathdugre",
     requested_reviewers: list[dict[str, Any]] | None = None,
     requested_teams: list[dict[str, Any]] | None = None,
@@ -121,6 +172,7 @@ def _make_pr(
         "draft": draft,
         "title": title,
         "head": {"sha": head_sha},
+        "base": {"ref": base_ref},
         "user": {"login": author},
         "requested_reviewers": requested_reviewers or [],
         "requested_teams": requested_teams or [],
@@ -131,53 +183,58 @@ def _passing_pre_commit() -> list[dict[str, Any]]:
     return [{"context": "pre-commit.ci - pr", "state": "success"}]
 
 
-def _passing_run(run_id: int = 100) -> list[dict[str, Any]]:
-    return [{"id": run_id, "status": "completed", "conclusion": "success"}]
+def _passing_required_checks() -> list[dict[str, Any]]:
+    return [
+        {"name": "test (ubuntu-latest, 3.11)", "bucket": "pass", "state": "SUCCESS"},
+        {"name": "test (ubuntu-latest, 3.14)", "bucket": "pass", "state": "SUCCESS"},
+    ]
 
 
-def test_workflow_run_same_repo_assigns_when_pre_commit_passed():
+def test_workflow_run_assigns_even_when_non_required_job_cancelled():
     pr = _make_pr(10, author="mathdugre")
-    read_client = FakeClient(prs={10: pr}, statuses=_passing_pre_commit())
-    write_client = FakeClient()
+    gh = FakeGh(prs={10: pr}, statuses=_passing_pre_commit())
     payload = {
         "repository": {"url": REPO_URL},
         "workflow_run": {
             "id": 1,
             "event": "pull_request",
-            "conclusion": "success",
+            "conclusion": "cancelled",
             "head_sha": "abc123",
             "pull_requests": [{"number": 10, "base": {"repo": {"url": REPO_URL}}}],
         },
     }
 
-    rc = mod.run(
-        _base_env("workflow_run"),
-        payload,
-        read_client=read_client,
-        write_client=write_client,
-    )
-    assert rc == 0
-    assert write_client.post_calls == [
+    assert mod.run(_base_env("workflow_run"), payload, runner=gh) == 0
+    assert gh.post_calls == [
         (
-            "/repos/nipoppy/nipoppy/pulls/10/requested_reviewers",
+            "repos/nipoppy/nipoppy/pulls/10/requested_reviewers",
             {"reviewers": ["michellewang"]},
+            "ghs_app_token",
         )
     ]
 
 
 @pytest.mark.parametrize(
-    "statuses",
+    ("statuses", "expected_log"),
     [
-        [],
-        [{"context": "pre-commit.ci - pr", "state": "pending"}],
-        [{"context": "pre-commit.ci - pr", "state": "failure"}],
-        [{"context": "docs/readthedocs.org:nipoppy", "state": "success"}],
+        ([], 'No "pre-commit.ci - pr" commit status found'),
+        (
+            [{"context": "pre-commit.ci - pr", "state": "pending"}],
+            'has state="pending"',
+        ),
+        (
+            [{"context": "pre-commit.ci - pr", "state": "failure"}],
+            'has state="failure"',
+        ),
+        (
+            [{"context": "docs/readthedocs.org:nipoppy", "state": "success"}],
+            'No "pre-commit.ci - pr" commit status found',
+        ),
     ],
 )
-def test_workflow_run_skips_when_pre_commit_not_passed(statuses):
+def test_workflow_run_skips_when_pre_commit_not_passed(statuses, expected_log, capsys):
     pr = _make_pr(10, author="mathdugre")
-    read_client = FakeClient(prs={10: pr}, statuses=statuses)
-    write_client = FakeClient()
+    gh = FakeGh(prs={10: pr}, statuses=statuses)
     payload = {
         "repository": {"url": REPO_URL},
         "workflow_run": {
@@ -189,69 +246,81 @@ def test_workflow_run_skips_when_pre_commit_not_passed(statuses):
         },
     }
 
-    rc = mod.run(
-        _base_env("workflow_run"),
-        payload,
-        read_client=read_client,
-        write_client=write_client,
-    )
-    assert rc == 0
-    assert write_client.post_calls == []
+    assert mod.run(_base_env("workflow_run"), payload, runner=gh) == 0
+    assert gh.post_calls == []
+    assert expected_log in capsys.readouterr().out
 
 
-def test_status_event_assigns_fork_pr_when_tests_passed():
+def test_status_event_assigns_fork_pr_when_required_checks_passed():
     pr = _make_pr(20, head_sha="forksha", author="external-contributor")
-    read_client = FakeClient(
-        prs={20: pr},
-        open_prs=[pr],
-        workflow_runs=[
-            {"id": 10, "status": "completed", "conclusion": "failure"},
-            {"id": 12, "status": "completed", "conclusion": "success"},
-        ],
-    )
-    write_client = FakeClient()
+    gh = FakeGh(prs={20: pr}, open_prs=[pr])
     payload = {
         "context": "pre-commit.ci - pr",
         "state": "success",
         "sha": "forksha",
     }
 
-    rc = mod.run(
-        _base_env("status"),
-        payload,
-        read_client=read_client,
-        write_client=write_client,
-    )
-    assert rc == 0
-    assert len(write_client.post_calls) == 1
-    path, body = write_client.post_calls[0]
-    assert path == "/repos/nipoppy/nipoppy/pulls/20/requested_reviewers"
+    assert mod.run(_base_env("status"), payload, runner=gh) == 0
+    assert len(gh.post_calls) == 1
+    endpoint, body, token = gh.post_calls[0]
+    assert endpoint == "repos/nipoppy/nipoppy/pulls/20/requested_reviewers"
+    assert token == "ghs_app_token"
     assert len(body["reviewers"]) == 1
     assert body["reviewers"][0] in {"michellewang", "mathdugre"}
 
 
-def test_status_event_skips_when_tests_still_running():
+@pytest.mark.parametrize(
+    ("required_checks", "required_checks_error", "expected_log"),
+    [
+        (
+            [
+                {
+                    "name": "test (ubuntu-latest, 3.14)",
+                    "bucket": "pending",
+                    "state": "IN_PROGRESS",
+                }
+            ],
+            None,
+            "required checks not all passing",
+        ),
+        (
+            [
+                {
+                    "name": "test (ubuntu-latest, 3.14)",
+                    "bucket": "fail",
+                    "state": "FAILURE",
+                }
+            ],
+            None,
+            "required checks not all passing",
+        ),
+        ([], None, "no required checks reported yet"),
+        (
+            None,
+            (1, "no required checks reported on the fix/branch branch"),
+            "no required checks reported yet",
+        ),
+    ],
+)
+def test_status_event_skips_when_required_checks_not_green(
+    required_checks, required_checks_error, expected_log, capsys
+):
     pr = _make_pr(21, head_sha="forksha", author="michellewang")
-    read_client = FakeClient(
+    gh = FakeGh(
         prs={21: pr},
         open_prs=[pr],
-        workflow_runs=[{"id": 50, "status": "in_progress", "conclusion": None}],
+        required_checks=required_checks,
+        required_checks_error=required_checks_error,
     )
-    write_client = FakeClient()
     payload = {
         "context": "pre-commit.ci - pr",
         "state": "success",
         "sha": "forksha",
     }
 
-    rc = mod.run(
-        _base_env("status"),
-        payload,
-        read_client=read_client,
-        write_client=write_client,
-    )
-    assert rc == 0
-    assert write_client.post_calls == []
+    assert mod.run(_base_env("status"), payload, runner=gh) == 0
+    assert gh.post_calls == []
+    assert expected_log in capsys.readouterr().out
 
 
 def test_workflow_run_fork_fallback_and_bot_review_ignored():
@@ -262,7 +331,7 @@ def test_workflow_run_fork_fallback_and_bot_review_ignored():
         author="forker",
         requested_reviewers=[{"login": "Copilot", "type": "Bot"}],
     )
-    read_client = FakeClient(
+    gh = FakeGh(
         prs={25: pr},
         open_prs=[pr],
         reviews={
@@ -291,7 +360,6 @@ def test_workflow_run_fork_fallback_and_bot_review_ignored():
         },
         statuses=_passing_pre_commit(),
     )
-    write_client = FakeClient()
     payload = {
         "repository": {"url": REPO_URL},
         "workflow_run": {
@@ -305,97 +373,48 @@ def test_workflow_run_fork_fallback_and_bot_review_ignored():
         },
     }
 
-    rc = mod.run(
-        _base_env("workflow_run"),
-        payload,
-        read_client=read_client,
-        write_client=write_client,
-    )
-    assert rc == 0
-    assert len(write_client.post_calls) == 1
+    assert mod.run(_base_env("workflow_run"), payload, runner=gh) == 0
+    assert len(gh.post_calls) == 1
 
 
 def test_pull_request_target_ready_for_review_requires_both_checks():
     pr = _make_pr(30, head_sha="sha30", author="michellewang")
-    read_client = FakeClient(
-        prs={30: pr},
-        workflow_runs=_passing_run(),
-        statuses=_passing_pre_commit(),
-    )
-    write_client = FakeClient()
+    gh = FakeGh(prs={30: pr}, statuses=_passing_pre_commit())
     payload = {"action": "ready_for_review", "pull_request": {"number": 30}}
 
-    rc = mod.run(
-        _base_env("pull_request_target"),
-        payload,
-        read_client=read_client,
-        write_client=write_client,
-    )
-    assert rc == 0
-    assert write_client.post_calls == [
+    assert mod.run(_base_env("pull_request_target"), payload, runner=gh) == 0
+    assert gh.post_calls == [
         (
-            "/repos/nipoppy/nipoppy/pulls/30/requested_reviewers",
+            "repos/nipoppy/nipoppy/pulls/30/requested_reviewers",
             {"reviewers": ["mathdugre"]},
+            "ghs_app_token",
         )
     ]
 
-    # Missing pre-commit.ci blocks assignment even if tests pass
-    read_client_no_pc = FakeClient(
-        prs={30: pr}, workflow_runs=_passing_run(), statuses=[]
-    )
-    write_client_no_pc = FakeClient()
-    rc = mod.run(
-        _base_env("pull_request_target"),
-        payload,
-        read_client=read_client_no_pc,
-        write_client=write_client_no_pc,
-    )
-    assert rc == 0
-    assert write_client_no_pc.post_calls == []
+    gh_no_pc = FakeGh(prs={30: pr}, statuses=[])
+    assert mod.run(_base_env("pull_request_target"), payload, runner=gh_no_pc) == 0
+    assert gh_no_pc.post_calls == []
 
 
 def test_edited_title_requires_wip_word_boundary():
     pr = _make_pr(31, head_sha="sha31", title="[BUG] Fix gesture", author="mathdugre")
-    read_client = FakeClient(
-        prs={31: pr},
-        workflow_runs=_passing_run(),
-        statuses=_passing_pre_commit(),
-    )
-    write_client = FakeClient()
+    gh = FakeGh(prs={31: pr}, statuses=_passing_pre_commit())
 
-    # "swipe" contains "wip" as substring, must not trigger
     payload_non_wip = {
         "action": "edited",
         "changes": {"title": {"from": "[BUG] Fix swipe"}},
         "pull_request": {"number": 31},
     }
-    assert (
-        mod.run(
-            _base_env("pull_request_target"),
-            payload_non_wip,
-            read_client=read_client,
-            write_client=write_client,
-        )
-        == 0
-    )
-    assert write_client.post_calls == []
+    assert mod.run(_base_env("pull_request_target"), payload_non_wip, runner=gh) == 0
+    assert gh.post_calls == []
 
-    # "[WIP]" removed must trigger
     payload_wip = {
         "action": "edited",
         "changes": {"title": {"from": "[WIP] Fix gesture"}},
         "pull_request": {"number": 31},
     }
-    assert (
-        mod.run(
-            _base_env("pull_request_target"),
-            payload_wip,
-            read_client=read_client,
-            write_client=write_client,
-        )
-        == 0
-    )
-    assert len(write_client.post_calls) == 1
+    assert mod.run(_base_env("pull_request_target"), payload_wip, runner=gh) == 0
+    assert len(gh.post_calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -434,10 +453,7 @@ def test_edited_title_requires_wip_word_boundary():
             [
                 {
                     "event": "review_request_removed",
-                    "requested_reviewer": {
-                        "login": "michellewang",
-                        "type": "User",
-                    },
+                    "requested_reviewer": {"login": "michellewang", "type": "User"},
                 }
             ],
             "previously had a reviewer removed",
@@ -446,13 +462,12 @@ def test_edited_title_requires_wip_word_boundary():
 )
 def test_skip_conditions(pr_kwargs, reviews, events, expected_log, capsys):
     pr = _make_pr(40, **pr_kwargs)
-    read_client = FakeClient(
+    gh = FakeGh(
         prs={40: pr},
         reviews={40: reviews},
         events={40: events},
         statuses=_passing_pre_commit(),
     )
-    write_client = FakeClient()
     payload = {
         "repository": {"url": REPO_URL},
         "workflow_run": {
@@ -464,22 +479,17 @@ def test_skip_conditions(pr_kwargs, reviews, events, expected_log, capsys):
         },
     }
 
-    rc = mod.run(
-        _base_env("workflow_run"),
-        payload,
-        read_client=read_client,
-        write_client=write_client,
-    )
-    assert rc == 0
-    assert write_client.post_calls == []
+    assert mod.run(_base_env("workflow_run"), payload, runner=gh) == 0
+    assert gh.post_calls == []
     assert expected_log in capsys.readouterr().out
 
 
 def test_422_emits_warning_without_failing(capsys):
     pr = _make_pr(50, author="mathdugre")
-    read_client = FakeClient(prs={50: pr}, statuses=_passing_pre_commit())
-    write_client = FakeClient(
-        post_error=mod.GitHubAPIError(422, "Cannot request non-collaborator")
+    gh = FakeGh(
+        prs={50: pr},
+        statuses=_passing_pre_commit(),
+        post_errors={50: (1, "gh: Review cannot be requested (HTTP 422)")},
     )
     payload = {
         "repository": {"url": REPO_URL},
@@ -492,109 +502,18 @@ def test_422_emits_warning_without_failing(capsys):
         },
     }
 
-    rc = mod.run(
-        _base_env("workflow_run"),
-        payload,
-        read_client=read_client,
-        write_client=write_client,
-    )
-    assert rc == 0
+    assert mod.run(_base_env("workflow_run"), payload, runner=gh) == 0
     assert "::warning::" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("bad_count", ["0", "-1", "1.5", "1abc", ""])
-def test_invalid_number_of_reviewers_returns_error(bad_count, capsys):
-    rc = mod.run(
-        _base_env("status", NUMBER_OF_REVIEWERS=bad_count),
-        {"context": "pre-commit.ci - pr", "state": "success", "sha": "abc"},
-        read_client=FakeClient(),
-        write_client=FakeClient(),
-    )
-    assert rc == 1
-    assert "::error::" in capsys.readouterr().err
-
-
-def test_github_client_rejects_cross_origin_url():
-    client = mod.GitHubClient("secret-token")
-    with pytest.raises(ValueError, match="untrusted URL"):
-        client.request("GET", "https://evil.example.com/repos/nipoppy/nipoppy")
-
-
-def test_github_client_pagination(monkeypatch):
-    base = "https://api.github.com/repos/nipoppy/nipoppy/pulls?per_page=100&state=open"
-    page2 = f"{base}&page=2"
-    pages = {
-        base: (
-            [{"number": 1}],
-            {"link": f'<{page2}>; rel="next", <{page2}>; rel="last"'},
-        ),
-        page2: ([{"number": 2}], {"link": f'<{base}>; rel="prev"'}),
-    }
-
-    client = mod.GitHubClient("token")
-    monkeypatch.setattr(client, "request", lambda method, url, **kw: pages[url])
-    result = client.paginate("/repos/nipoppy/nipoppy/pulls", params={"state": "open"})
-    assert result == [{"number": 1}, {"number": 2}]
-
-
-def test_github_client_request_success_and_http_error(monkeypatch):
-    import io
-    import json
-    import urllib.error
-
-    captured_req = {}
-
-    class DummyResp:
-        headers = {"X-Test": "1"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def read(self):
-            return json.dumps({"ok": True}).encode("utf-8")
-
-    def fake_urlopen(req, timeout=30):
-        captured_req["req"] = req
-        return DummyResp()
-
-    monkeypatch.setattr(mod.urllib.request, "urlopen", fake_urlopen)
-    client = mod.GitHubClient("tok123", api_url="https://API.GITHUB.COM")
-    data, headers = client.request("GET", "https://api.github.com/repos/a/b")
-    assert data == {"ok": True}
-    assert headers == {"x-test": "1"}
-    assert "Authorization" not in captured_req["req"].headers
-    assert captured_req["req"].unredirected_hdrs["Authorization"] == "Bearer tok123"
-
-    def fake_http_error(req, timeout=30):
-        raise urllib.error.HTTPError(
-            req.full_url,
-            422,
-            "Unprocessable Entity",
-            {},
-            io.BytesIO(b'{"message": "Review cannot be requested"}'),
-        )
-
-    monkeypatch.setattr(mod.urllib.request, "urlopen", fake_http_error)
-    with pytest.raises(mod.GitHubAPIError, match="Review cannot be requested") as exc:
-        client.request("POST", "https://api.github.com/repos/a/b", json_body={})
-    assert exc.value.status == 422
 
 
 def test_non_422_error_returns_nonzero_and_continues(capsys):
     pr1 = _make_pr(61, author="mathdugre")
     pr2 = _make_pr(62, author="michellewang")
-    read_client = FakeClient(prs={61: pr1, 62: pr2}, statuses=_passing_pre_commit())
-
-    class FlakyWriteClient(FakeClient):
-        def post_json(self, path: str, payload: dict[str, Any]) -> Any:
-            if "/61/" in path:
-                raise mod.GitHubAPIError(500, "Internal error")
-            return super().post_json(path, payload)
-
-    write_client = FlakyWriteClient()
+    gh = FakeGh(
+        prs={61: pr1, 62: pr2},
+        statuses=_passing_pre_commit(),
+        post_errors={61: (1, "gh: Internal Server Error (HTTP 500)")},
+    )
     payload = {
         "repository": {"url": REPO_URL},
         "workflow_run": {
@@ -609,24 +528,15 @@ def test_non_422_error_returns_nonzero_and_continues(capsys):
         },
     }
 
-    rc = mod.run(
-        _base_env("workflow_run"),
-        payload,
-        read_client=read_client,
-        write_client=write_client,
-    )
-    assert rc == 1
+    assert mod.run(_base_env("workflow_run"), payload, runner=gh) == 1
     assert "::error::" in capsys.readouterr().err
-    assert len(write_client.post_calls) == 1
-    assert write_client.post_calls[0][0].endswith("/62/requested_reviewers")
+    assert len(gh.post_calls) == 1
+    assert gh.post_calls[0][0].endswith("/62/requested_reviewers")
 
 
 def test_cross_repo_pr_filtered_and_status_no_match(capsys):
     pr = _make_pr(70, head_sha="forksha", author="forker")
-    read_client = FakeClient(
-        prs={70: pr}, open_prs=[pr], statuses=_passing_pre_commit()
-    )
-    write_client = FakeClient()
+    gh = FakeGh(prs={70: pr}, open_prs=[pr], statuses=_passing_pre_commit())
     payload = {
         "repository": {"url": REPO_URL},
         "workflow_run": {
@@ -644,67 +554,177 @@ def test_cross_repo_pr_filtered_and_status_no_match(capsys):
             ],
         },
     }
-    assert (
-        mod.run(
-            _base_env("workflow_run"),
-            payload,
-            read_client=read_client,
-            write_client=write_client,
-        )
-        == 0
-    )
-    assert write_client.post_calls[0][0].endswith("/70/requested_reviewers")
+    assert mod.run(_base_env("workflow_run"), payload, runner=gh) == 0
+    assert gh.post_calls[0][0].endswith("/70/requested_reviewers")
 
-    # status event with no matching open PR
-    read_client_empty = FakeClient(open_prs=[pr])
-    write_client_empty = FakeClient()
+    gh_empty = FakeGh(open_prs=[pr])
     assert (
         mod.run(
             _base_env("status"),
             {"context": "pre-commit.ci - pr", "state": "success", "sha": "other"},
-            read_client=read_client_empty,
-            write_client=write_client_empty,
+            runner=gh_empty,
         )
         == 0
     )
-    assert write_client_empty.post_calls == []
+    assert gh_empty.post_calls == []
     assert "No matching open pull requests" in capsys.readouterr().out
 
 
-def test_ready_for_review_skips_when_tests_missing_and_missing_tokens(capsys):
-    pr = _make_pr(80, head_sha="sha80", author="michellewang")
-    read_client = FakeClient(
-        prs={80: pr}, workflow_runs=[], statuses=_passing_pre_commit()
-    )
-    write_client = FakeClient()
-    rc = mod.run(
-        _base_env("pull_request_target"),
-        {"action": "ready_for_review", "pull_request": {"number": 80}},
-        read_client=read_client,
-        write_client=write_client,
-    )
-    assert rc == 0
-    assert write_client.post_calls == []
-    assert 'No "run_tests.yml" pull_request run found' in capsys.readouterr().out
+@pytest.mark.parametrize("bad_count", ["0", "-1", "1.5", "1abc", ""])
+def test_invalid_config_and_missing_tokens(bad_count, capsys):
+    payload = {"context": "pre-commit.ci - pr", "state": "success", "sha": "abc"}
+    assert mod.run(_base_env("status", NUMBER_OF_REVIEWERS=bad_count), payload) == 1
+    assert "::error::" in capsys.readouterr().err
 
-    # Missing tokens
-    assert (
-        mod.run(
-            _base_env("status"),
-            {"context": "pre-commit.ci - pr", "state": "success", "sha": "x"},
-        )
-        == 1
-    )
-    assert (
-        mod.run(
-            _base_env("status", GITHUB_TOKEN="t"),
-            {"context": "pre-commit.ci - pr", "state": "success", "sha": "x"},
-        )
-        == 1
-    )
-
-    # Annotation sanitization
+    assert mod.run(_base_env("status", GITHUB_TOKEN=""), payload) == 1
+    assert mod.run(_base_env("status", APP_TOKEN=""), payload) == 1
     assert (
         mod._sanitize_annotation("100%\r\n::error::spoof")
         == "100%25%0D%0A::error::spoof"
     )
+
+
+def test_build_docs_workflow_run_and_failure_conclusion_assign():
+    pr = _make_pr(80, author="mathdugre")
+    checks = [
+        *_passing_required_checks(),
+        {"name": "build-docs", "bucket": "skipping", "state": "SKIPPED"},
+    ]
+    rules = [
+        {
+            "type": "required_status_checks",
+            "parameters": {
+                "required_status_checks": [
+                    {"context": "test (ubuntu-latest, 3.11)"},
+                    {"context": "test (ubuntu-latest, 3.14)"},
+                    {"context": "build-docs"},
+                ]
+            },
+        }
+    ]
+    gh = FakeGh(
+        prs={80: pr},
+        required_checks=checks,
+        required_rules=rules,
+        statuses=_passing_pre_commit(),
+    )
+    payload = {
+        "repository": {"url": REPO_URL},
+        "workflow_run": {
+            "id": 80,
+            "path": ".github/workflows/build_docs.yml",
+            "event": "pull_request",
+            "conclusion": "failure",
+            "head_sha": "abc123",
+            "pull_requests": [{"number": 80, "base": {"repo": {"url": REPO_URL}}}],
+        },
+    }
+    assert mod.run(_base_env("workflow_run"), payload, runner=gh) == 0
+    assert len(gh.post_calls) == 1
+
+
+def test_missing_unreported_required_check_blocks_assignment(capsys):
+    pr = _make_pr(81, author="mathdugre")
+    rules = [
+        {
+            "type": "required_status_checks",
+            "parameters": {
+                "required_status_checks": [
+                    {"context": "test (ubuntu-latest, 3.11)"},
+                    {"context": "test (ubuntu-latest, 3.14)"},
+                    {"context": "build-docs"},
+                ]
+            },
+        }
+    ]
+    gh = FakeGh(
+        prs={81: pr},
+        required_checks=_passing_required_checks(),
+        required_rules=rules,
+        statuses=_passing_pre_commit(),
+    )
+    payload = {"action": "ready_for_review", "pull_request": {"number": 81}}
+    assert mod.run(_base_env("pull_request_target"), payload, runner=gh) == 0
+    assert gh.post_calls == []
+    assert "missing required check(s) (build-docs)" in capsys.readouterr().out
+
+
+def test_cancel_bucket_blocks_and_checks_api_error_fails(capsys):
+    pr = _make_pr(82, author="mathdugre")
+    gh_cancel = FakeGh(
+        prs={82: pr},
+        required_checks=[
+            {
+                "name": "test (ubuntu-latest, 3.14)",
+                "bucket": "cancel",
+                "state": "CANCELLED",
+            }
+        ],
+        statuses=_passing_pre_commit(),
+    )
+    payload = {"action": "ready_for_review", "pull_request": {"number": 82}}
+    assert mod.run(_base_env("pull_request_target"), payload, runner=gh_cancel) == 0
+    assert gh_cancel.post_calls == []
+    assert "required checks not all passing" in capsys.readouterr().out
+
+    gh_err = FakeGh(
+        prs={82: pr},
+        required_checks_error=(1, "gh: GraphQL error (HTTP 502)"),
+        statuses=_passing_pre_commit(),
+    )
+    assert mod.run(_base_env("pull_request_target"), payload, runner=gh_err) == 1
+    assert "::error::" in capsys.readouterr().err
+
+
+def test_head_sha_change_mid_flight_skips(capsys):
+    pr = _make_pr(83, head_sha="sha_old", author="mathdugre")
+    refreshed = _make_pr(83, head_sha="sha_new", author="mathdugre")
+    gh = FakeGh(
+        prs={83: pr},
+        pr_refreshes={83: refreshed},
+        statuses=_passing_pre_commit(),
+    )
+    payload = {"action": "ready_for_review", "pull_request": {"number": 83}}
+    assert mod.run(_base_env("pull_request_target"), payload, runner=gh) == 0
+    assert gh.post_calls == []
+    assert "head SHA changed during check lookup" in capsys.readouterr().out
+
+
+def test_resolve_error_and_malformed_json_and_multipage_slurp(capsys):
+    gh_resolve_err = FakeGh(resolve_error=(1, "gh: Bad Gateway (HTTP 502)"))
+    assert (
+        mod.run(
+            _base_env("status"),
+            {"context": "pre-commit.ci - pr", "state": "success", "sha": "abc"},
+            runner=gh_resolve_err,
+        )
+        == 1
+    )
+    assert "::error::" in capsys.readouterr().err
+
+    def bad_json_runner(args, *, token, input_data=None):
+        return subprocess.CompletedProcess(["gh", *args], 0, stdout="{bad", stderr="")
+
+    with pytest.raises(mod.GhError, match="Invalid JSON"):
+        mod.gh_json(bad_json_runner, ["api", "repos/a/b"], token="t")
+
+    def multipage_runner(args, *, token, input_data=None):
+        if "status" in args[-1]:
+            body = [
+                {"statuses": [{"context": "a"}]},
+                {"statuses": None},
+                {"statuses": [{"context": "b"}]},
+            ]
+        else:
+            body = [[{"number": 1}], [{"number": 2}]]
+        return subprocess.CompletedProcess(
+            ["gh", *args], 0, stdout=json.dumps(body), stderr=""
+        )
+
+    assert mod.gh_paginate(multipage_runner, "repos/a/b/pulls", token="t") == [
+        {"number": 1},
+        {"number": 2},
+    ]
+    assert mod.gh_paginate(
+        multipage_runner, "repos/a/b/commits/x/status", token="t", items_key="statuses"
+    ) == [{"context": "a"}, {"context": "b"}]
