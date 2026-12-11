@@ -21,25 +21,11 @@ class SubmissionStatus(str, Enum):
     """HPC job submission status of a work item."""
 
     SUBMITTED = "submitted"
-    NOT_SUBMITTED = "not_submitted"
-    """Not submitted because the HPC queue limit was reached."""
+    NOT_SUBMITTED = "not_submitted"  # When HPC queue limit is reached.
 
 
 class HPCExecutor(Executor[SubmissionStatus]):
-    """Submit work items as an array job to an HPC cluster.
-
-    The workflow's attributes are read lazily in ``execute()``, so they are only
-    valid after the workflow's ``run_setup``. The executor reads the pipeline
-    config, bundle path, Boutiques template processing and the CLI command
-    (``generate_cli_command``) from the workflow.
-
-    The result's ``successes`` map the items whose job was submitted to
-    ``SubmissionStatus.SUBMITTED``, and its ``failures`` map the remaining items to
-    ``SubmissionStatus.NOT_SUBMITTED``.
-
-    The workflow's ``__init__`` rejects the combination of an HPC executor with
-    ``write_subcohort``, so the executor is never used when a subcohort is written.
-    """
+    """Submit work items as an array job to an HPC cluster."""
 
     def __init__(
         self,
@@ -128,7 +114,7 @@ class HPCExecutor(Executor[SubmissionStatus]):
             return_code = ReturnCode.PARTIAL_SUCCESS
             logger.warning(
                 f"Submitted {n_submitted} out of {n_total} HPC job(s); "
-                "the HPC queue limit was reached"
+                f"the HPC queue limit ({hpc_submitter.queue_limit}) was reached"
             )
         else:
             return_code = ReturnCode.SUCCESS
