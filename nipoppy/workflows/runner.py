@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import shlex
 from abc import ABC
 from functools import cached_property
@@ -18,7 +19,7 @@ from nipoppy.env import ContainerCommandEnum, StrOrPathLike
 from nipoppy.logger import get_logger
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import TEMPLATE_REPLACE_PATTERN, get_pipeline_tag, load_json
-from nipoppy.workflows.base import _run_command
+from nipoppy.workflows.base import _apply_tqdm_disable, _run_command
 from nipoppy.workflows.pipeline import BasePipelineWorkflow
 from nipoppy.workflows.services.boutiques import (
     BoshRunnerCallable,
@@ -302,6 +303,12 @@ class Runner(BasePipelineWorkflow, ABC):
         if boutiques_config != BoutiquesConfig():
             logger.debug("Updating container config with config from descriptor")
             container_config.merge(boutiques_config.get_container_config())
+
+        if container_config.COMMAND is not None:
+            _apply_tqdm_disable(
+                container_config.ENV_VARS,
+                default=os.environ.get("TQDM_DISABLE", "1"),
+            )
 
         container_handler = get_container_handler(container_config)
 

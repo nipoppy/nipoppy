@@ -2,6 +2,7 @@
 
 import copy
 import json
+import shlex
 from pathlib import Path
 
 import pytest
@@ -525,3 +526,43 @@ def test_process_container_config_no_bind_cwd(
 def test_process_container_config_no_bindpaths(runner: Runner):
     # smoke test for no bind paths
     runner.process_container_config(participant_id="01", session_id="BL")
+
+
+@pytest.mark.parametrize(
+    "host_val,config_val,expected",
+    [
+        (None, None, "1"),
+        ("", None, None),
+        (None, "", None),
+        ("", "1", "1"),
+    ],
+)
+def test_process_container_config_tqdm_disable(
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+    host_val: str | None,
+    config_val: str | None,
+    expected: str | None,
+):
+    if host_val is None:
+        monkeypatch.delenv("TQDM_DISABLE", raising=False)
+    else:
+        monkeypatch.setenv("TQDM_DISABLE", host_val)
+
+    if config_val is not None:
+        runner.pipeline_step_config.CONTAINER_CONFIG.ENV_VARS["TQDM_DISABLE"] = (
+            config_val
+        )
+
+    container_command, _ = runner.process_container_config(
+        participant_id="01", session_id="BL"
+    )
+    if expected is None:
+        assert "TQDM_DISABLE" not in container_command
+    else:
+        assert f"TQDM_DISABLE={expected}" in shlex.split(container_command)
+
+    if config_val is None:
+        assert (
+            "TQDM_DISABLE" not in runner.pipeline_step_config.CONTAINER_CONFIG.ENV_VARS
+        )
