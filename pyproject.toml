@@ -28,7 +28,7 @@ dependencies = [
     "pysqa[sge]>=0.2.4,<1.3",
     "python-dotenv<1.3",
     "rich<15.1",
-    "rich-click<1.10",
+    "rich-click>=1.9,<1.10",
     "typing-extensions<4.17",
 ]
 description = "Standardized organization and processing of neuroimaging-clinical datasets"
