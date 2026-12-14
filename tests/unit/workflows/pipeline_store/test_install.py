@@ -24,6 +24,7 @@ from nipoppy.exceptions import (
     InvalidArgumentError,
     WorkflowError,
 )
+from nipoppy.pipeline_source import get_bundle_md5s, load_pipeline_sources
 from nipoppy.workflows.pipeline_store.install import PipelineInstallWorkflow
 from nipoppy.zenodo_api import ZenodoAPI
 from tests.conftest import TEST_PIPELINE, create_pipeline_config_files, get_config
@@ -608,3 +609,72 @@ def test_download_install_dir_exist(
         else nullcontext()
     ):
         workflow_zenodo.run_main()
+
+
+def test_run_main_saves_pipeline_source(
+    workflow: PipelineInstallWorkflow,
+    pipeline_config: ProcessingPipelineConfig,
+    mocker: pytest_mock.MockFixture,
+):
+    mocker.patch.object(workflow, "_update_config_and_save")
+    mocker.patch.object(workflow, "_download_container")
+
+    workflow.run_main()
+
+    dpath_installed = workflow.study.layout.get_dpath_pipeline_bundle(
+        pipeline_config.PIPELINE_TYPE,
+        pipeline_config.NAME,
+        pipeline_config.VERSION,
+    )
+    assert load_pipeline_sources(workflow.study.layout.fpath_pipeline_source) == {
+        "my_pipeline-1.0.0": {
+            "source": str(workflow.dpath_pipeline),
+            "files": get_bundle_md5s(dpath_installed),
+        }
+    }
+
+
+def test_run_main_saves_pipeline_source_dry_run(
+    workflow: PipelineInstallWorkflow, mocker: pytest_mock.MockFixture
+):
+    workflow.dry_run = True
+    mocker.patch.object(workflow, "_update_config_and_save")
+    mocker.patch.object(workflow, "_download_container")
+
+    workflow.run_main()
+
+    assert not workflow.study.layout.fpath_pipeline_source.exists()
+
+
+def test_download_saves_pipeline_source(workflow_zenodo: PipelineInstallWorkflow):
+    workflow_zenodo.run_main()
+
+    dpath_installed = (
+        workflow_zenodo.study.layout.dpath_pipelines / "processing" / TEST_PIPELINE.name
+    )
+    pipeline_sources = load_pipeline_sources(
+        workflow_zenodo.study.layout.fpath_pipeline_source
+    )
+    assert list(pipeline_sources.values()) == [
+        {
+            "source": "valid_zenodo_id",
+            "files": get_bundle_md5s(dpath_installed),
+        }
+    ]
+
+
+@pytest.mark.parametrize("zenodo_id", ["123456", "zenodo.123456"])
+def test_save_pipeline_source_zenodo_id(
+    workflow: PipelineInstallWorkflow,
+    pipeline_config: ProcessingPipelineConfig,
+    zenodo_id: str,
+):
+    workflow.zenodo_id = zenodo_id
+    workflow.dpath_pipeline = None
+
+    workflow._save_pipeline_source(pipeline_config, workflow.study.layout.dpath_root)
+
+    pipeline_sources = load_pipeline_sources(
+        workflow.study.layout.fpath_pipeline_source
+    )
+    assert pipeline_sources["my_pipeline-1.0.0"]["source"] == zenodo_id

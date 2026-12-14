@@ -7,8 +7,9 @@ import pytest_mock
 
 from nipoppy.env import PipelineTypeEnum
 from nipoppy.logger import LogColor
+from nipoppy.pipeline_source import save_pipeline_source
 from nipoppy.workflows.pipeline_store.list import PipelineListWorkflow
-from tests.conftest import create_empty_dataset
+from tests.conftest import create_empty_dataset, create_pipeline_config_files
 
 
 @pytest.fixture()
@@ -119,3 +120,60 @@ def test_run_main(
             ),
         ],
     )
+
+
+@pytest.mark.parametrize("modified", [False, True])
+@pytest.mark.no_xdist
+def test_run_main_modified(
+    workflow: PipelineListWorkflow,
+    modified: bool,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Test that pipelines modified since installation are marked."""
+    create_pipeline_config_files(
+        workflow.study.layout.dpath_pipelines,
+        processing_pipelines=[
+            {"NAME": "pipeline1", "VERSION": "0.0.1"},
+            {"NAME": "pipeline1", "VERSION": "0.0.2"},
+        ],
+    )
+    for version in ("0.0.1", "0.0.2"):
+        save_pipeline_source(
+            workflow.study.layout.fpath_pipeline_source,
+            pipeline_name="pipeline1",
+            pipeline_version=version,
+            source="zenodo.123456",
+            dpath_bundle=workflow.study.layout.get_dpath_pipeline_bundle(
+                PipelineTypeEnum.PROCESSING, "pipeline1", version
+            ),
+        )
+    if modified:
+        dpath_bundle = workflow.study.layout.get_dpath_pipeline_bundle(
+            PipelineTypeEnum.PROCESSING, "pipeline1", "0.0.2"
+        )
+        (dpath_bundle / "invocation.json").write_text("{}")
+
+    workflow.run_main()
+
+    if modified:
+        assert "(0.0.1, 0.0.2*)" in caplog.text
+        assert "* Modified since installation" in caplog.text
+    else:
+        assert "(0.0.1, 0.0.2)" in caplog.text
+        assert "Modified since installation" not in caplog.text
+
+
+@pytest.mark.no_xdist
+def test_run_main_no_pipeline_source(
+    workflow: PipelineListWorkflow, caplog: pytest.LogCaptureFixture
+):
+    """Test that pipelines without a recorded source are not marked."""
+    create_pipeline_config_files(
+        workflow.study.layout.dpath_pipelines,
+        processing_pipelines=[{"NAME": "pipeline1", "VERSION": "0.0.1"}],
+    )
+
+    workflow.run_main()
+
+    assert "(0.0.1)" in caplog.text
+    assert "Modified since installation" not in caplog.text
