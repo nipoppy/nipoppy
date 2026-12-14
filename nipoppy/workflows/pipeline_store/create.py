@@ -1,7 +1,9 @@
 """Workflow for pipeline validate command."""
 
+import math
 import warnings
 from pathlib import Path
+from typing import TypeGuard
 
 import boutiques
 
@@ -16,6 +18,52 @@ from nipoppy.utils.utils import TEMPLATE_PIPELINE_PATH, load_json
 from nipoppy.workflows.base import BaseWorkflow
 
 logger = get_logger()
+
+
+def _is_positive_number(value: object) -> TypeGuard[int | float]:
+    """Return whether a value is a finite positive number (excluding booleans)."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    )
+
+
+def _format_walltime(seconds: float) -> str:
+    """Format a walltime duration in seconds as ``H:MM:SS``.
+
+    Fractional seconds are rounded up to the nearest whole second.
+    """
+    total_seconds = math.ceil(seconds)
+    hours, remainder = divmod(total_seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}"
+
+
+def _get_hpc_updates_from_descriptor(
+    descriptor: dict,
+) -> list[tuple[list[str], str]]:
+    """Build JSON5 updates for ``hpc.json5`` from ``suggested-resources``."""
+    suggested_resources = descriptor.get("suggested-resources")
+    if not isinstance(suggested_resources, dict):
+        return []
+
+    updates: list[tuple[list[str], str]] = []
+
+    walltime = suggested_resources.get("walltime-estimate")
+    if _is_positive_number(walltime):
+        updates.append((["TIME"], _format_walltime(walltime)))
+
+    cpu_cores = suggested_resources.get("cpu-cores")
+    if isinstance(cpu_cores, int) and not isinstance(cpu_cores, bool) and cpu_cores > 0:
+        updates.append((["CORES"], str(cpu_cores)))
+
+    ram = suggested_resources.get("ram")
+    if _is_positive_number(ram):
+        updates.append((["MEMORY"], f"{math.ceil(ram)}G"))
+
+    return updates
 
 
 class PipelineCreateWorkflow(BaseWorkflow):
@@ -98,9 +146,10 @@ class PipelineCreateWorkflow(BaseWorkflow):
         with invocation_path.open("a") as file_invocation:
             file_invocation.write(boutiques.example(str(descriptor_path)))
 
+        hpc_config_path = target.joinpath(pipeline_step_config.HPC_CONFIG_FILE)
         fileops.copy_template(
             TEMPLATE_PIPELINE_PATH.joinpath(pipeline_step_config.HPC_CONFIG_FILE),
-            target.joinpath(pipeline_step_config.HPC_CONFIG_FILE),
+            hpc_config_path,
             substitutions=substitutions,
             dry_run=self.dry_run,
         )
@@ -113,7 +162,7 @@ class PipelineCreateWorkflow(BaseWorkflow):
             dry_run=self.dry_run,
         )
 
-        # Populate the config.json using descriptor information
+        # Populate config.json and hpc.json5 using descriptor information
         if source_descriptor is not None:
             descriptor = load_json(source_descriptor)
             updates = [
@@ -130,8 +179,12 @@ class PipelineCreateWorkflow(BaseWorkflow):
                 uri = uri.replace(descriptor["tool-version"], "[[PIPELINE_VERSION]]")
                 updates.append((["CONTAINER_INFO", "URI"], uri))
 
+            hpc_updates = _get_hpc_updates_from_descriptor(descriptor)
+
             if not self.dry_run:
                 update_json5_file(dest_pipeline_config_path, updates)
+                if hpc_updates:
+                    update_json5_file(hpc_config_path, hpc_updates)
 
         # Only PROCESSING pipelines have a tracker.json file
         if self.type_ == PipelineTypeEnum.PROCESSING:

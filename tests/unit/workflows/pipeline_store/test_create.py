@@ -1,5 +1,6 @@
 """Tests for PipelineCreateWorkflow class."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -162,6 +163,105 @@ def test_create_from_descriptor(workflow: PipelineCreateWorkflow):
         config["CONTAINER_INFO"]["URI"]
         == "docker://nipreps/[[PIPELINE_NAME]]:[[PIPELINE_VERSION]]"
     )
+
+    hpc_file_path = workflow.pipeline_dir.joinpath("hpc.json5")
+    assert load_json(hpc_file_path, allow_json5=True) == {
+        "ACCOUNT": "[[HPC_ACCOUNT_NAME]]",
+        "TIME": "0:01:00",
+        "CORES": "1",
+        "MEMORY": "1G",
+        "ARRAY_CONCURRENCY_LIMIT": "",
+    }
+    assert _has_correct_JSON5_comment(hpc_file_path)
+
+
+@pytest.mark.parametrize(
+    "suggested_resources,expected_hpc",
+    [
+        (
+            {
+                "cpu-cores": 20,
+                "ram": 40,
+                "nodes": 1,
+                "disk-space": 100,
+                "walltime-estimate": 2700,
+            },
+            {"TIME": "0:45:00", "CORES": "20", "MEMORY": "40G"},
+        ),
+        (
+            {"ram": 4.5, "walltime-estimate": 5400},
+            {"TIME": "1:30:00", "CORES": "1", "MEMORY": "5G"},
+        ),
+        (
+            {"ram": 0.5, "walltime-estimate": 0.1},
+            {"TIME": "0:00:01", "CORES": "1", "MEMORY": "1G"},
+        ),
+        (
+            {"ram": 40.0, "walltime-estimate": 90000},
+            {"TIME": "25:00:00", "CORES": "1", "MEMORY": "40G"},
+        ),
+        (
+            {"walltime-estimate": 59.1},
+            {"TIME": "0:01:00", "CORES": "1", "MEMORY": "16G"},
+        ),
+        (
+            {"walltime-estimate": 3661.2},
+            {"TIME": "1:01:02", "CORES": "1", "MEMORY": "16G"},
+        ),
+        (
+            {"cpu-cores": 4, "ram": 0, "walltime-estimate": 0},
+            {"TIME": "1:00:00", "CORES": "4", "MEMORY": "16G"},
+        ),
+        (
+            {"ram": 0.0, "walltime-estimate": 0.0},
+            {"TIME": "1:00:00", "CORES": "1", "MEMORY": "16G"},
+        ),
+        (
+            {"cpu-cores": 8},
+            {"TIME": "1:00:00", "CORES": "8", "MEMORY": "16G"},
+        ),
+        (
+            {"nodes": 2, "disk-space": 50},
+            {"TIME": "1:00:00", "CORES": "1", "MEMORY": "16G"},
+        ),
+        (
+            {},
+            {"TIME": "1:00:00", "CORES": "1", "MEMORY": "16G"},
+        ),
+        (
+            None,
+            {"TIME": "1:00:00", "CORES": "1", "MEMORY": "16G"},
+        ),
+    ],
+)
+def test_create_from_descriptor_suggested_resources(
+    tmp_path: Path,
+    workflow: PipelineCreateWorkflow,
+    suggested_resources: dict | None,
+    expected_hpc: dict[str, str],
+):
+    """Test populating hpc.json5 from descriptor suggested-resources."""
+    descriptor = load_json(TEMPLATE_PIPELINE_PATH.joinpath("descriptor.json"))
+    if suggested_resources is None:
+        descriptor.pop("suggested-resources", None)
+    else:
+        descriptor["suggested-resources"] = suggested_resources
+
+    source_descriptor = tmp_path / "descriptor.json"
+    source_descriptor.write_text(json.dumps(descriptor))
+
+    workflow.source_descriptor = source_descriptor
+    workflow.run_main()
+
+    check_pipeline_bundle(workflow.pipeline_dir)
+
+    hpc_file_path = workflow.pipeline_dir.joinpath("hpc.json5")
+    assert load_json(hpc_file_path, allow_json5=True) == {
+        "ACCOUNT": "[[HPC_ACCOUNT_NAME]]",
+        "ARRAY_CONCURRENCY_LIMIT": "",
+        **expected_hpc,
+    }
+    assert _has_correct_JSON5_comment(hpc_file_path)
 
 
 @pytest.mark.parametrize(
