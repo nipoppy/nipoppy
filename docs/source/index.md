@@ -108,6 +108,7 @@ caption: Other
 other/changelog
 other/team
 other/contributing
+other/code_of_conduct
 other/cite_us
 other/glossary
 ```
