@@ -205,6 +205,10 @@ def test_create_from_descriptor(workflow: PipelineCreateWorkflow):
             {"TIME": "0:01:00", "CORES": "1", "MEMORY": "16G"},
         ),
         (
+            {"walltime-estimate": 3599.1},
+            {"TIME": "1:00:00", "CORES": "1", "MEMORY": "16G"},
+        ),
+        (
             {"walltime-estimate": 3661.2},
             {"TIME": "1:01:02", "CORES": "1", "MEMORY": "16G"},
         ),
