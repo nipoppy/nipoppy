@@ -883,7 +883,7 @@ def test_set_up_bids_db_in_memory(workflow: PipelineWorkflow, tmp_path: Path):
         dpath_pybids_db=None, participant_id="01", session_id="1"
     )
 
-    assert len(bids_layout.get(extension=".nii.gz")) == 1
+    assert len(bids_layout.get(extension=".nii.gz")) == 2
     assert fpath_existing.read_text() == "in use"
     assert list(dpath_pybids_db.iterdir()) == [fpath_existing]
 
