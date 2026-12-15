@@ -3,7 +3,6 @@
 import math
 import warnings
 from pathlib import Path
-from typing import TypeGuard
 
 import boutiques
 
@@ -18,16 +17,6 @@ from nipoppy.utils.utils import TEMPLATE_PIPELINE_PATH, load_json
 from nipoppy.workflows.base import BaseWorkflow
 
 logger = get_logger()
-
-
-def _is_positive_number(value: object) -> TypeGuard[int | float]:
-    """Return whether a value is a finite positive number (excluding booleans)."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-        and value > 0
-    )
 
 
 def _format_walltime(seconds: float) -> str:
@@ -46,22 +35,22 @@ def _get_hpc_updates_from_descriptor(
 ) -> list[tuple[list[str], str]]:
     """Build JSON5 updates for ``hpc.json5`` from ``suggested-resources``."""
     suggested_resources = descriptor.get("suggested-resources")
-    if not isinstance(suggested_resources, dict):
+    if not suggested_resources:
         return []
 
     updates: list[tuple[list[str], str]] = []
 
     walltime = suggested_resources.get("walltime-estimate")
-    if _is_positive_number(walltime):
+    if walltime is not None and walltime > 0:
         updates.append((["TIME"], _format_walltime(walltime)))
 
     cpu_cores = suggested_resources.get("cpu-cores")
-    if isinstance(cpu_cores, int) and not isinstance(cpu_cores, bool) and cpu_cores > 0:
+    if cpu_cores is not None and cpu_cores > 0:
         updates.append((["CORES"], str(cpu_cores)))
 
     ram = suggested_resources.get("ram")
-    if _is_positive_number(ram):
-        updates.append((["MEMORY"], f"{math.ceil(ram)}G"))
+    if ram is not None and (ram_gb := math.ceil(ram)) > 0:
+        updates.append((["MEMORY"], f"{ram_gb}G"))
 
     return updates
 
