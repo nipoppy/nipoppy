@@ -69,7 +69,7 @@ class TestInit:
         assert isinstance(executor, Executor)
 
 
-class TestLoadHpcConfig:
+class TestLoadHPCConfig:
     @pytest.mark.parametrize("hpc_config_data", [{}, {"CORES": "8", "MEMORY": "32G"}])
     def test_with_file(
         self,
@@ -98,7 +98,7 @@ class TestLoadHpcConfig:
         assert executor._load_hpc_config() == HpcConfig()
 
 
-class TestBuildHpcSubmitter:
+class TestBuildHPCSubmitter:
     def test_build_hpc_submitter(
         self, executor: HPCExecutor, workflow: ProcessingRunner
     ):
