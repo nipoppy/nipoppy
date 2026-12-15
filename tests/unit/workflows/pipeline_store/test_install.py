@@ -535,7 +535,7 @@ def test_run_main_invalid_zenodo_record(workflow_zenodo: PipelineInstallWorkflow
 
     with pytest.raises(
         ConfigError,
-        match="Pipeline configuration file not found: .* Make sure the record at",
+        match="File not found: .* Make sure the record at",
     ):
         workflow_zenodo.run_main()
 
@@ -553,7 +553,7 @@ def test_run_main_file_not_found(
     workflow.zenodo_id = zenodo_id
     with pytest.raises(
         exception,
-        match="Pipeline configuration file not found: .*/config.json",
+        match="File not found: .*/config.json",
     ):
         workflow.run_main()
 

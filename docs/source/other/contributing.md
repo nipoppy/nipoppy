@@ -10,17 +10,17 @@
 > [!WARNING]
 > Ensure you read [our policy on AI-generated content](#use-of-generative-ai).
 
-Nipoppy is under active development, and we welcome outside contributions!
+Nipoppy is under active development, and we welcome outside contributions! All contributors and community members are expected to follow our [Code of Conduct](code_of_conduct.md).
 
 Below are some guidelines that could be helpful for potential contributors.
 
 ## All contributors
 
-This project follows the [all-contributors](https://allcontributors.org) specification. Contributors of any kind are acknowledged on the [Team](team.md#contributors) page. The `all-contributors` bot can be used to update the list of contributors -- instructions can be found [here](https://allcontributors.org/en/bot/usage/).
+This project follows the [all-contributors](https://allcontributors.org) specification. Contributors of any kind are acknowledged on the [Team](team.md#contributors) page. The `all-contributors` bot can be used to update the list of contributors -- instructions can be found in the [`all-contributors` bot documentation](https://allcontributors.org/en/bot/usage/).
 
 ## Contributing through GitHub
 
-Nipoppy development happens on [GitHub](https://github.com/). You will need an account to participate in issue threads and contribute code. Instructions for setting up an account can be found [here](https://docs.github.com/en/get-started/start-your-journey/creating-an-account-on-github).
+Nipoppy development happens on [GitHub](https://github.com/). You will need an account to participate in issue threads and contribute code. Instructions for setting up an account can be found in the [GitHub documentation](https://docs.github.com/en/get-started/start-your-journey/creating-an-account-on-github).
 
 ## Identifying an issue to work on
 
@@ -48,22 +48,28 @@ If you would like to contribute but are not sure where to start, we recommend lo
 ## Developer environment setup
 
 > [!TIP]
-> You should use a Python environment dedicated to Nipoppy development (see [here](#python-env-instructions) for instructions).
+> You should use a Python environment dedicated to Nipoppy development (see the [Python environment instructions](#python-env-instructions)).
 
 First, [fork](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo) the [repository](https://github.com/nipoppy/nipoppy) on GitHub.
 
-Then, in a Terminal window, clone the repository and **install it with `dev` dependencies**:
+Then, in a Terminal window, clone the repository and **install it with `dev` dependencies** (requires `pip >= 25.1`):
 
 ```{code-block} console
 $ git clone https://github.com/nipoppy/nipoppy.git
 $ cd nipoppy
-$ pip install -e ".[dev]"
+$ pip install -e . --group dev
 ```
 
-Set up [`pre-commit`](https://pre-commit.com/) to apply automatic formatting/linting/etc. when making a new commit:
+Alternatively, if using [`uv`](https://docs.astral.sh/uv/), `uv sync` creates a virtual environment and installs the package along with the `dev` dependency group automatically:
 
 ```{code-block} console
-$ pre-commit install
+$ uv sync
+```
+
+Set up [`prek`](https://prek.j178.dev/) (a faster drop-in replacement for [`pre-commit`](https://pre-commit.com/)) to apply automatic formatting/linting/etc. when making a new commit:
+
+```{code-block} console
+$ prek install
 ```
 
 It is a good idea to create a new branch when you start working on a new issue. Branches can be created [through GitHub](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-and-deleting-branches-within-your-repository) or with the `git` command-line in the Terminal.

@@ -18,7 +18,7 @@ from nipoppy.config.pipeline_step import ProcPipelineStepConfig
 from nipoppy.config.schema import ensure_schema_version_exists
 from nipoppy.config.tracker import TrackerConfig
 from nipoppy.env import ConfigType, PipelineTypeEnum, StrOrPathLike
-from nipoppy.exceptions import ConfigError, FileOperationError
+from nipoppy.exceptions import ConfigError
 from nipoppy.layout import DatasetLayout, LayoutError
 from nipoppy.logger import get_logger
 from nipoppy.utils.utils import TEMPLATE_REPLACE_PATTERN, load_json
@@ -35,18 +35,10 @@ PIPELINE_TYPE_TO_CLASS = {
 class PipelineValidationError(LayoutError): ...  # noqa E701
 
 
-# TODO we should probably refactor the config loaders to extract the check for
-# file existence and JSON validity into reusable functions
 def _load_pipeline_config_file(
     fpath_config: Path, strict: bool = False
 ) -> BasePipelineConfig:
     """Load the main pipeline configuration file."""
-    fpath_config: Path = Path(fpath_config)
-    if not fpath_config.exists():
-        raise FileOperationError(
-            f"Pipeline configuration file not found: {fpath_config}"
-        )
-
     config_dict = load_json(fpath_config, allow_json5=True)
 
     try:
@@ -66,10 +58,6 @@ def _check_descriptor_file(
     fpath_descriptor: StrOrPathLike, strict: bool = False
 ) -> str:
     """Validate a Boutiques descriptor file."""
-    fpath_descriptor: Path = Path(fpath_descriptor)
-    if not fpath_descriptor.exists():
-        raise FileOperationError(f"Descriptor file not found: {fpath_descriptor}")
-
     descriptor_dict = load_json(fpath_descriptor)
 
     descriptor_str = json.dumps(descriptor_dict)
@@ -99,10 +87,6 @@ def _check_descriptor_file(
 
 def _check_invocation_file(fpath_invocation: Path, descriptor_str: str) -> None:
     """Validate a Boutiques invocation file."""
-    fpath_invocation: Path = Path(fpath_invocation)
-    if not fpath_invocation.exists():
-        raise FileOperationError(f"Invocation file not found: {fpath_invocation}")
-
     invocation_dict = load_json(fpath_invocation, allow_json5=True)
 
     try:
@@ -117,10 +101,6 @@ def _check_invocation_file(fpath_invocation: Path, descriptor_str: str) -> None:
 
 def _check_hpc_config_file(fpath_hpc_config: Path) -> None:
     """Validate an HPC config file."""
-    fpath_hpc_config: Path = Path(fpath_hpc_config)
-    if not fpath_hpc_config.exists():
-        raise FileOperationError(f"HPC config file not found: {fpath_hpc_config}")
-
     hpc_config_dict = load_json(fpath_hpc_config, allow_json5=True)
 
     try:
@@ -135,12 +115,6 @@ def _check_tracker_config_file(
     fpath_tracker_config: Path, strict: bool = False
 ) -> None:
     """Validate a tracker config file."""
-    fpath_tracker_config: Path = Path(fpath_tracker_config)
-    if not fpath_tracker_config.exists():
-        raise FileOperationError(
-            f"Tracker config file not found: {fpath_tracker_config}"
-        )
-
     tracker_config_dict = load_json(fpath_tracker_config, allow_json5=True)
 
     try:
@@ -157,12 +131,6 @@ def _check_tracker_config_file(
 
 def _check_pybids_ignore_file(fpath_pybids_ignore: Path) -> None:
     """Validate a PyBIDS ignore patterns file."""
-    fpath_pybids_ignore: Path = Path(fpath_pybids_ignore)
-    if not fpath_pybids_ignore.exists():
-        raise FileOperationError(
-            f"PyBIDS ignore patterns file not found: {fpath_pybids_ignore}"
-        )
-
     load_json(fpath_pybids_ignore, allow_json5=True)
 
 
@@ -237,8 +205,8 @@ def _check_pipeline_files(
                 logger.log(
                     level=log_level,
                     msg=(
-                        "\tChecking PyBIDS ignore patterns file:",
-                        step.PYBIDS_IGNORE_FILE,
+                        "\tChecking PyBIDS ignore patterns file: "
+                        f"{step.PYBIDS_IGNORE_FILE}"
                     ),
                 )
                 fpath_pybids_ignore = dpath_bundle / step.PYBIDS_IGNORE_FILE
