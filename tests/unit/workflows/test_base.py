@@ -17,6 +17,7 @@ from pytest_mock import MockerFixture
 from nipoppy.env import BUG_REPORT_URL, DISCORD_URL
 from nipoppy.exceptions import NipoppyError, ReturnCode
 from nipoppy.workflows.base import (
+    _MAX_CAPTURED_OUTPUT_LINES,
     BaseWorkflow,
     LogPrefix,
     _log_command,
@@ -245,6 +246,58 @@ def test_run_command_dry_run(tmp_path: Path):
 def test_run_command_check():
     with pytest.raises(subprocess.CalledProcessError):
         _run_command(["which", "probably_fake_command"], check=True)
+
+
+@pytest.mark.no_xdist
+def test_run_command_check_captures_stdout_and_stderr(caplog: pytest.LogCaptureFixture):
+    script = (
+        "import sys; "
+        "print('stdout error line'); "
+        "print('stderr error line', file=sys.stderr); "
+        "sys.exit(1)"
+    )
+    with pytest.raises(subprocess.CalledProcessError) as exc_info:
+        _run_command([sys.executable, "-c", script], check=True)
+
+    assert exc_info.value.returncode == 1
+    assert "stdout error line" in exc_info.value.stdout
+    assert "stderr error line" in exc_info.value.stderr
+    assert f"{LogPrefix.RUN_STDOUT} stdout error line" in caplog.text
+    assert f"{LogPrefix.RUN_STDERR} stderr error line" in caplog.text
+
+
+def test_run_command_check_bounds_captured_output():
+    total_lines = _MAX_CAPTURED_OUTPUT_LINES + 200
+    script = (
+        "import sys; "
+        f"[(print(f'out-{{i}}'), print(f'err-{{i}}', file=sys.stderr)) "
+        f"for i in range({total_lines})]; "
+        "sys.exit(1)"
+    )
+    with pytest.raises(subprocess.CalledProcessError) as exc_info:
+        _run_command([sys.executable, "-c", script], check=True)
+
+    assert exc_info.value.returncode == 1
+    stdout_lines = exc_info.value.stdout.splitlines()
+    stderr_lines = exc_info.value.stderr.splitlines()
+    assert len(stdout_lines) == _MAX_CAPTURED_OUTPUT_LINES
+    assert len(stderr_lines) == _MAX_CAPTURED_OUTPUT_LINES
+    assert stdout_lines[-1] == f"out-{total_lines - 1}"
+    assert stderr_lines[-1] == f"err-{total_lines - 1}"
+
+
+@pytest.mark.no_xdist
+def test_run_command_check_false(caplog: pytest.LogCaptureFixture):
+    script = (
+        "import sys; "
+        "print('check false stdout'); "
+        "print('check false stderr', file=sys.stderr); "
+        "sys.exit(2)"
+    )
+    process = _run_command([sys.executable, "-c", script], check=False)
+    assert process.returncode == 2
+    assert f"{LogPrefix.RUN_STDOUT} check false stdout" in caplog.text
+    assert f"{LogPrefix.RUN_STDERR} check false stderr" in caplog.text
 
 
 @pytest.mark.no_xdist
