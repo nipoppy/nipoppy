@@ -75,7 +75,7 @@ class InitWorkflow(BaseDatasetWorkflow):
     def run_setup(self):
         """Validate the study root before prompting for telemetry preference."""
         self._study_root_validated = False
-        if not self.dry_run and self.telemetry is None:
+        if self.telemetry is None:
             self._validate_study_root()
             self._study_root_validated = True
         super().run_setup()

@@ -482,81 +482,74 @@ def test_cli_command(
     _assert_command_success(command)
 
 
-@pytest.mark.parametrize(
-    "recorded,flag,expected",
-    [
-        ("1", "--no-telemetry", False),
-        ("0", "--telemetry", True),
-        ("1", None, True),
-        ("0", None, False),
-        ("true", None, True),
-        ("false", None, False),
-        (None, None, None),
-        (None, "--telemetry", True),
-        (None, "--no-telemetry", False),
-    ],
-)
-def test_cli_telemetry_flag(
-    recorded: str | None,
-    flag: str | None,
-    expected: bool | None,
-    monkeypatch: pytest.MonkeyPatch,
-    mocker: pytest_mock.MockerFixture,
-    tmp_path: Path,
-):
-    if recorded is None:
-        monkeypatch.delenv(TELEMETRY_ENV_VAR, raising=False)
-    else:
-        monkeypatch.setenv(TELEMETRY_ENV_VAR, recorded)
-    mocked_workflow_cls = mocker.patch(
-        "nipoppy.workflows.dataset_status.StatusWorkflow"
+class TestTelemetryPrecedence:
+    """Precedence chain: CLI > runtime env > study .env > user .env > unset."""
+
+    @pytest.mark.parametrize(
+        "user_dotenv,study_dotenv,env_val,flag,expected",
+        [
+            ("1", None, None, None, True),
+            ("1", "0", None, None, False),
+            ("0", "0", "1", None, True),
+            ("1", "1", "1", "--no-telemetry", False),
+            ("0", "0", "0", "--telemetry", True),
+            (None, None, None, None, None),
+        ],
     )
-    args = ["status", "--study", str(tmp_path)]
-    if flag is not None:
-        args.append(flag)
+    def test_precedence(
+        self,
+        user_dotenv: str | None,
+        study_dotenv: str | None,
+        env_val: str | None,
+        flag: str | None,
+        expected: bool | None,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: pytest_mock.MockerFixture,
+        tmp_path: Path,
+        restore_environment,
+    ):
+        """CLI flag > runtime env > study .env > user .env > unset."""
+        dpath_home = tmp_path / "home"
+        if user_dotenv is not None:
+            fpath_user = dpath_home / ".nipoppy" / ".env"
+            fpath_user.parent.mkdir(parents=True)
+            fpath_user.write_text(f"{TELEMETRY_ENV_VAR}={user_dotenv}\n")
 
-    _assert_command_success(args)
+        dpath_study = tmp_path / "study"
+        dpath_study.mkdir()
+        if study_dotenv is not None:
+            (dpath_study / ".env").write_text(f"{TELEMETRY_ENV_VAR}={study_dotenv}\n")
 
-    mocked_workflow_cls.assert_called_once()
-    assert mocked_workflow_cls.call_args.kwargs["telemetry"] is expected
+        monkeypatch.setenv("HOME", str(dpath_home))
+        if env_val is None:
+            monkeypatch.delenv(TELEMETRY_ENV_VAR, raising=False)
+        else:
+            monkeypatch.setenv(TELEMETRY_ENV_VAR, env_val)
 
+        mocked_workflow_cls = mocker.patch(
+            "nipoppy.workflows.dataset_status.StatusWorkflow"
+        )
+        args = ["status", "--study", str(dpath_study)]
+        if flag is not None:
+            args.append(flag)
 
-def test_cli_telemetry_invalid_env_var_raises_click_error(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-):
-    monkeypatch.setenv(TELEMETRY_ENV_VAR, "garbage")
+        _assert_command_success(args)
 
-    result = runner.invoke(cli, ["status", "--study", str(tmp_path)])
+        mocked_workflow_cls.assert_called_once()
+        assert mocked_workflow_cls.call_args.kwargs["telemetry"] is expected
 
-    assert result.exit_code == 2
-    assert "not a valid boolean" in result.output
+    def test_invalid_envvar_fails(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ):
+        """Invalid NIPOPPY_TELEMETRY_ENABLED value exits with Click error code 2."""
+        monkeypatch.setenv(TELEMETRY_ENV_VAR, "boom")
 
+        result = runner.invoke(cli, ["status", "--study", str(tmp_path)])
 
-def test_cli_telemetry_flag_overrides_dotenv(
-    monkeypatch: pytest.MonkeyPatch,
-    mocker: pytest_mock.MockerFixture,
-    tmp_path: Path,
-):
-    dpath_home = tmp_path / "home"
-    fpath_user_dotenv = dpath_home / ".nipoppy" / ".env"
-    fpath_user_dotenv.parent.mkdir(parents=True)
-    fpath_user_dotenv.write_text(f"{TELEMETRY_ENV_VAR}=1\n")
-
-    dpath_study = tmp_path / "study"
-    dpath_study.mkdir()
-    (dpath_study / ".env").write_text(f"{TELEMETRY_ENV_VAR}=1\n")
-
-    monkeypatch.setenv("HOME", str(dpath_home))
-    monkeypatch.delenv(TELEMETRY_ENV_VAR, raising=False)
-    mocked_workflow_cls = mocker.patch(
-        "nipoppy.workflows.dataset_status.StatusWorkflow"
-    )
-
-    _assert_command_success(["status", "--study", str(dpath_study), "--no-telemetry"])
-
-    mocked_workflow_cls.assert_called_once()
-    assert mocked_workflow_cls.call_args.kwargs["telemetry"] is False
+        assert result.exit_code == 2
+        assert "not a valid boolean" in result.output
 
 
 @pytest.mark.parametrize("command", list_cli_commands(cli))

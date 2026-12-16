@@ -102,10 +102,17 @@ def datetime_fixture(
 
 
 @pytest.fixture(autouse=True)
-def disable_telemetry(monkeypatch: pytest.MonkeyPatch):
-    """Record an opt-out so tests never prompt or send telemetry."""
+def disable_telemetry(
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: pytest_mock.MockerFixture,
+):
+    """Disable telemetry and interactive telemetry prompts during tests."""
     # setenv also undoes any change the code under test makes to this variable
     monkeypatch.setenv(TELEMETRY_ENV_VAR, "0")
+    mocker.patch(
+        "nipoppy.workflows.base.CONSOLE_STDOUT.confirm_with_timeout",
+        return_value=None,
+    )
 
 
 @pytest.fixture()

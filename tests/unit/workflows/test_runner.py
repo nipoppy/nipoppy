@@ -189,6 +189,12 @@ def test_hpc_runner(runner: Runner):
     assert runner.hpc_runner.subcommand == runner.subcommand
 
 
+@pytest.mark.parametrize("telemetry", [True, False, None])
+def test_hpc_runner_telemetry(runner: Runner, telemetry: bool | None):
+    runner.telemetry = telemetry
+    assert runner.hpc_runner.telemetry is telemetry
+
+
 def test_submit_hpc_job(runner: Runner, mocker: pytest_mock.MockFixture):
 
     mocker.patch.object(

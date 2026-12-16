@@ -115,32 +115,28 @@ class _FakeTTY(io.StringIO):
 
 
 class TestConfirmWithTimeout:
-    def test_no_prompt_without_tty(
-        self, console: _Console, mocker: pytest_mock.MockerFixture
-    ):
-        """Non-TTY stdin returns None immediately without waiting."""
-        mocker.patch.object(console_module.sys, "stdin", io.StringIO("y\n"))
-        mocked_select = mocker.patch.object(console_module.select, "select")
-
-        assert console.confirm_with_timeout("Continue?", timeout=5) is None
-        mocked_select.assert_not_called()
-
     @pytest.mark.parametrize(
-        "is_interactive, is_terminal",
-        [(True, False), (False, True)],
+        "is_interactive,is_terminal,is_tty",
+        [
+            (True, True, False),
+            (True, False, True),
+            (False, True, True),
+        ],
     )
-    def test_no_prompt_when_console_not_interactive(
+    def test_non_interactive_returns_none(
         self,
         is_interactive: bool,
         is_terminal: bool,
+        is_tty: bool,
         mocker: pytest_mock.MockerFixture,
     ):
-        """Non-interactive console returns None immediately without waiting."""
+        """Non-interactive stdin/console returns None immediately without waiting."""
         console = _Console(
             force_interactive=is_interactive,
             force_terminal=is_terminal,
         )
-        mocker.patch.object(console_module.sys, "stdin", _FakeTTY("y\n"))
+        stdin = _FakeTTY("y\n") if is_tty else io.StringIO("y\n")
+        mocker.patch.object(console_module.sys, "stdin", stdin)
         mocked_select = mocker.patch.object(console_module.select, "select")
 
         assert console.confirm_with_timeout("Continue?", timeout=5) is None
@@ -206,13 +202,35 @@ class TestConfirmWithTimeout:
 
         assert console.confirm_with_timeout("Continue?", timeout=5) is None
 
-    def test_select_error_returns_none(
-        self, console: _Console, mocker: pytest_mock.MockerFixture
+    @pytest.mark.parametrize("failing_step", ["isatty", "select", "readline"])
+    def test_unreadable_stdin_returns_none(
+        self,
+        console: _Console,
+        mocker: pytest_mock.MockerFixture,
+        failing_step: str,
     ):
-        """Unselectable stdin fails safely and returns None."""
-        mocker.patch.object(console_module.sys, "stdin", _FakeTTY("y\n"))
-        mocker.patch.object(
-            console_module.select, "select", side_effect=OSError("bad fd")
-        )
-
-        assert console.confirm_with_timeout("Continue?", timeout=5) is None
+        """Return None when checking, waiting on, or reading stdin fails."""
+        fake_stdin = _FakeTTY("y\n")
+        mocker.patch.object(console_module.sys, "stdin", fake_stdin)
+        if failing_step == "isatty":
+            mocker.patch.object(
+                fake_stdin, "isatty", side_effect=ValueError("closed file")
+            )
+            mocked_select = mocker.patch.object(console_module.select, "select")
+            assert console.confirm_with_timeout("Continue?", timeout=5) is None
+            mocked_select.assert_not_called()
+        elif failing_step == "select":
+            mocker.patch.object(
+                console_module.select, "select", side_effect=OSError("bad fd")
+            )
+            assert console.confirm_with_timeout("Continue?", timeout=5) is None
+        else:
+            mocker.patch.object(
+                console_module.select,
+                "select",
+                side_effect=lambda r, w, x, t: (r, [], []),
+            )
+            mocker.patch.object(
+                fake_stdin, "readline", side_effect=OSError("read error")
+            )
+            assert console.confirm_with_timeout("Continue?", timeout=5) is None

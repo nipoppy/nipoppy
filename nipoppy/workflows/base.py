@@ -247,7 +247,7 @@ class BaseWorkflow(Base, ABC):
         logger.debug(self)
         if self.dry_run:
             logger.info("Doing a dry run")
-        elif self.telemetry:
+        if self.telemetry:
             self._telemetry = get_telemetry_handler()
         logger.debug(f"Telemetry enabled: {self._telemetry is not None}")
 
@@ -386,12 +386,12 @@ class BaseDatasetWorkflow(BaseWorkflow, ABC):
             logger.add_file_handler(self.generate_fpath_log())
 
         self._telemetry_choice = None
-        if not self.dry_run and self.telemetry is None:
+        if self.telemetry is None:
             choice = _prompt_for_telemetry_preference()
             if choice is not None:
                 self._telemetry_choice = choice
                 self.telemetry = choice
-                if self._validate_layout:
+                if self._validate_layout and not self.dry_run:
                     self._save_telemetry_preference()
 
         super().run_setup()

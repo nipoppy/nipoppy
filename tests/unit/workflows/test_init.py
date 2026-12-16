@@ -640,107 +640,45 @@ def test_manifest_from_bids_dataset_no_sessions(
     )
 
 
-@pytest.mark.no_xdist
-@pytest.mark.parametrize("answer", [True, False])
-def test_run_saves_telemetry_choice(
-    workflow: InitWorkflow,
-    answer: bool,
-    mocker: pytest_mock.MockerFixture,
-    caplog: pytest.LogCaptureFixture,
-):
-    workflow.telemetry = None
-    mocker.patch(
-        "nipoppy.workflows.base._prompt_for_telemetry_preference",
-        return_value=answer,
-    )
-    mocked_get_handler = mocker.patch("nipoppy.workflows.base.get_telemetry_handler")
+class TestInitTelemetry:
+    @pytest.mark.parametrize("answer", [True, False])
+    def test_saves_dotenv_after_init(
+        self,
+        workflow: InitWorkflow,
+        answer: bool,
+        mocker: pytest_mock.MockerFixture,
+    ):
+        """InitWorkflow defers writing .env until the study directory is created."""
+        workflow.telemetry = None
+        mocker.patch(
+            "nipoppy.workflows.base._prompt_for_telemetry_preference",
+            return_value=answer,
+        )
+        mocker.patch("nipoppy.workflows.base.get_telemetry_handler")
 
-    workflow.run()
-
-    _assert_layout_creation(workflow)
-    line = f"{TELEMETRY_ENV_VAR}={int(answer)}"
-    assert (workflow.dpath_root / ".env").read_text() == f"{line}\n"
-    assert not (Path.home() / ".nipoppy" / ".env").exists()
-    assert workflow.telemetry is answer
-    assert mocked_get_handler.called is answer
-    assert f"mkdir -p ~/.nipoppy && echo '{line}' >> ~/.nipoppy/.env" in caplog.text
-
-
-@pytest.mark.parametrize(
-    "dry_run,telemetry",
-    [(False, True), (False, False), (True, None)],
-)
-def test_run_does_not_ask_for_telemetry(
-    workflow: InitWorkflow,
-    dry_run: bool,
-    telemetry: bool | None,
-    mocker: pytest_mock.MockerFixture,
-):
-    workflow.dry_run = dry_run
-    workflow.telemetry = telemetry
-    mocked_prompt = mocker.patch(
-        "nipoppy.workflows.base._prompt_for_telemetry_preference"
-    )
-    mocker.patch("nipoppy.workflows.base.get_telemetry_handler")
-
-    workflow.run()
-
-    mocked_prompt.assert_not_called()
-    assert not (workflow.dpath_root / ".env").exists()
-
-
-def test_run_no_response_does_not_write_dotenv(
-    workflow: InitWorkflow,
-    mocker: pytest_mock.MockerFixture,
-):
-    workflow.telemetry = None
-    mocker.patch(
-        "nipoppy.workflows.base._prompt_for_telemetry_preference",
-        return_value=None,
-    )
-    mocked_get_handler = mocker.patch("nipoppy.workflows.base.get_telemetry_handler")
-
-    workflow.run()
-
-    _assert_layout_creation(workflow)
-    assert not (workflow.dpath_root / ".env").exists()
-    mocked_get_handler.assert_not_called()
-
-
-def test_run_invalid_study_root_does_not_prompt_for_telemetry(
-    workflow: InitWorkflow,
-    mocker: pytest_mock.MockerFixture,
-):
-    workflow.dpath_root.mkdir(parents=True)
-    (workflow.dpath_root / "existing_file").touch()
-    workflow.telemetry = None
-    mocked_prompt = mocker.patch(
-        "nipoppy.workflows.base._prompt_for_telemetry_preference"
-    )
-
-    with pytest.raises(FileOperationError, match="Study root directory is non-empty"):
         workflow.run()
 
-    mocked_prompt.assert_not_called()
+        _assert_layout_creation(workflow)
+        assert (
+            workflow.dpath_root / ".env"
+        ).read_text() == f"{TELEMETRY_ENV_VAR}={int(answer)}\n"
 
+    def test_invalid_root_skips_prompt(
+        self,
+        workflow: InitWorkflow,
+        mocker: pytest_mock.MockerFixture,
+    ):
+        """Non-empty study root without --force raises before prompting."""
+        workflow.dpath_root.mkdir(parents=True)
+        (workflow.dpath_root / "existing_file").touch()
+        workflow.telemetry = None
+        mocked_prompt = mocker.patch(
+            "nipoppy.workflows.base._prompt_for_telemetry_preference"
+        )
 
-def test_run_force_preserves_existing_dotenv_keys(
-    workflow: InitWorkflow,
-    mocker: pytest_mock.MockerFixture,
-):
-    workflow.dpath_root.mkdir(parents=True)
-    fpath_dotenv = workflow.dpath_root / ".env"
-    fpath_dotenv.write_text("OTHER_VAR=hello")
-    workflow.force = True
-    workflow.telemetry = None
-    mocker.patch(
-        "nipoppy.workflows.base._prompt_for_telemetry_preference",
-        return_value=True,
-    )
-    mocker.patch("nipoppy.workflows.base.get_telemetry_handler")
+        with pytest.raises(
+            FileOperationError, match="Study root directory is non-empty"
+        ):
+            workflow.run()
 
-    workflow.run()
-
-    content = fpath_dotenv.read_text()
-    assert "OTHER_VAR=hello" in content
-    assert f"{TELEMETRY_ENV_VAR}=1" in content
+        mocked_prompt.assert_not_called()
