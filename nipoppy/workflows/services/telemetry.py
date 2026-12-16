@@ -163,7 +163,7 @@ class _TelemetryHandler:
             return False
 
     def build_reader(self) -> MetricReader:
-        """Build the default OTLP/HTTP exporting reader."""
+        """Build the OTLP/HTTP exporting reader."""
         otlp_endpoint = self.otlp_endpoint
 
         # Make sure the endpoint ends with /v1/metrics

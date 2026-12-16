@@ -50,11 +50,11 @@ def _reset_telemetry_singleton():
 
 
 @pytest.fixture(autouse=True)
-def _offline_handler(mocker: pytest_mock.MockerFixture) -> InMemoryMetricReader:
+def _offline_handler(mocker: pytest_mock.MockerFixture):
     """Make every handler use an in-memory reader instead of the network."""
-    reader = InMemoryMetricReader()
-    mocker.patch.object(_TelemetryHandler, "build_reader", return_value=reader)
-    return reader
+    mocker.patch.object(
+        _TelemetryHandler, "build_reader", side_effect=InMemoryMetricReader
+    )
 
 
 @pytest.fixture()
@@ -105,7 +105,9 @@ class TestInitialize:
         """Running setup twice is safe."""
         handler = _TelemetryHandler()
         assert handler.initialize() is True
+        provider = handler.provider
         assert handler.initialize() is True
+        assert handler.provider is provider
 
     @pytest.mark.parametrize(
         "failing_method", ["build_reader", "create_metric_instruments"]
@@ -130,7 +132,7 @@ class TestBuildReader:
 
     @pytest.fixture()
     def _offline_handler(self):
-        """Use the real OTLP reader in this class."""
+        """Override the module-level autouse fixture to use the real OTLP reader."""
 
     @pytest.mark.parametrize(
         "otlp_endpoint",
@@ -196,10 +198,11 @@ class TestCommandCompletion:
         "return_code",
         [ReturnCode.SUCCESS, ReturnCode.UNKNOWN_FAILURE],
     )
-    def test_status_mapping(self, _offline_handler, return_code):
+    def test_status_mapping(self, mocker: pytest_mock.MockerFixture, return_code):
         """A finished command is counted with its name, status and return code."""
-        reader = _offline_handler
+        reader = InMemoryMetricReader()
         handler = _TelemetryHandler()
+        mocker.patch.object(handler, "build_reader", return_value=reader)
         handler.initialize()
 
         handler.record_command_completion("run", return_code)
@@ -231,11 +234,12 @@ class TestLocation:
     """Recording the user's country in the background."""
 
     def test_record_location_uses_country_lookup(
-        self, _offline_handler, mocker: pytest_mock.MockerFixture
+        self, mocker: pytest_mock.MockerFixture
     ):
         """The country from the lookup is recorded."""
-        reader = _offline_handler
+        reader = InMemoryMetricReader()
         handler = _TelemetryHandler()
+        mocker.patch.object(handler, "build_reader", return_value=reader)
         handler.initialize()
 
         mocked_get_user_country = mocker.patch(
@@ -251,12 +255,11 @@ class TestLocation:
         assert points[0].value == 1
         assert len(points[0].attributes["country"]) == 2
 
-    def test_does_not_raise_when_lookup_fails(
-        self, _offline_handler, mocker: pytest_mock.MockerFixture
-    ):
+    def test_does_not_raise_when_lookup_fails(self, mocker: pytest_mock.MockerFixture):
         """If the lookup fails, nothing is recorded and no error is raised."""
-        reader = _offline_handler
+        reader = InMemoryMetricReader()
         handler = _TelemetryHandler()
+        mocker.patch.object(handler, "build_reader", return_value=reader)
         handler.initialize()
 
         mocked_get_user_country = mocker.patch(
@@ -327,10 +330,13 @@ class TestShutdown:
 
         assert handler.initialize() is False
 
-    def test_recording_after_shutdown_is_a_no_op(self, _offline_handler):
+    def test_recording_after_shutdown_is_a_no_op(
+        self, mocker: pytest_mock.MockerFixture
+    ):
         """Nothing is recorded after shutdown."""
-        reader = _offline_handler
+        reader = InMemoryMetricReader()
         handler = _TelemetryHandler()
+        mocker.patch.object(handler, "build_reader", return_value=reader)
         handler.initialize()
         handler.shutdown()
 
