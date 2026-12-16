@@ -413,8 +413,23 @@ class TestSummarizeChanges:
                     ("02", "2", STATUS_SUCCESS),
                 ],
                 {
-                    STATUS_FAIL: {"total": 1, "new": 0},
-                    STATUS_SUCCESS: {"total": 3, "new": 1},
+                    STATUS_FAIL: {"total": 1, "new": 1},
+                    STATUS_SUCCESS: {"total": 3, "new": 2},
+                },
+                1,
+            ),
+            (
+                [
+                    ("01", "1", STATUS_FAIL),
+                    ("02", "1", STATUS_SUCCESS),
+                ],
+                [
+                    ("01", "1", STATUS_SUCCESS),
+                    ("02", "1", STATUS_FAIL),
+                ],
+                {
+                    STATUS_FAIL: {"total": 1, "new": 1},
+                    STATUS_SUCCESS: {"total": 1, "new": 1},
                 },
                 1,
             ),
@@ -428,7 +443,8 @@ class TestSummarizeChanges:
         old_statuses = _make_status_series(old_rows)
         new_statuses = _make_status_series(new_rows)
 
-        summary, n_lost_success = PipelineTracker.summarize_changes(
+        summary = PipelineTracker.summarize_changes(old_statuses, new_statuses)
+        n_lost_success = PipelineTracker.count_lost_successes(
             old_statuses, new_statuses
         )
 

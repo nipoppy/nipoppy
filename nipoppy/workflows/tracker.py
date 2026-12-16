@@ -183,35 +183,49 @@ class PipelineTracker(BasePipelineWorkflow):
         return subset.set_index(key_cols)[table.col_status]
 
     @staticmethod
-    def summarize_changes(
+    def _align_statuses(
         old_statuses: pd.Series, new_statuses: pd.Series
-    ) -> tuple[pd.DataFrame, int]:
-        """Summarize total and newly tracked statuses, and count lost successes."""
+    ) -> tuple[pd.Series, pd.Series]:
+        """Validate index names and align old and new status series."""
         if old_statuses.index.names != new_statuses.index.names:
             raise ValueError(
                 "old_statuses and new_statuses must have the same index names, "
                 f"got {old_statuses.index.names} and {new_statuses.index.names}"
             )
+        return old_statuses.align(new_statuses)
 
-        old_aligned = old_statuses.reindex(new_statuses.index)
-        summary = (
+    @staticmethod
+    def summarize_changes(
+        old_statuses: pd.Series, new_statuses: pd.Series
+    ) -> pd.DataFrame:
+        """Summarize total and newly changed/tracked counts for each status."""
+        old_aligned, new_aligned = PipelineTracker._align_statuses(
+            old_statuses, new_statuses
+        )
+        return (
             pd.DataFrame(
                 {
                     "total": new_statuses.value_counts(),
-                    "new": new_statuses[old_aligned.isna()].value_counts(),
+                    "new": new_aligned[old_aligned != new_aligned].value_counts(),
                 }
             )
             .fillna(0)
             .astype(int)
             .sort_index()
         )
-        n_lost_success = int(
+
+    @staticmethod
+    def count_lost_successes(old_statuses: pd.Series, new_statuses: pd.Series) -> int:
+        """Count participant-sessions that changed from SUCCESS to another status."""
+        old_aligned, new_aligned = PipelineTracker._align_statuses(
+            old_statuses, new_statuses
+        )
+        return int(
             (
                 (old_aligned == ProcessingStatusTable.status_success)
-                & (new_statuses != ProcessingStatusTable.status_success)
+                & (new_aligned != ProcessingStatusTable.status_success)
             ).sum()
         )
-        return summary, n_lost_success
 
     def _update_status_file(self):
         """Update the processing status file."""
@@ -227,16 +241,11 @@ class PipelineTracker(BasePipelineWorkflow):
             dry_run=self.dry_run,
         )
 
-    def run_main(self):
-        """Run the tracker workflow."""
-        super().run_main()
-        old_statuses = self._get_pipeline_statuses()
-        self._update_status_file()
-        if self.dry_run:
-            return
-
-        new_statuses = self._get_pipeline_statuses()
-        summary, n_lost_success = self.summarize_changes(old_statuses, new_statuses)
+    def _log_status_summary(
+        self, old_statuses: pd.Series, new_statuses: pd.Series
+    ) -> None:
+        """Print the processing status summary table and warn on lost successes."""
+        summary = self.summarize_changes(old_statuses, new_statuses)
         if not summary.empty:
             summary_table = Table(
                 title="Processing status summary", box=box.MINIMAL_DOUBLE_HEAD
@@ -252,8 +261,18 @@ class PipelineTracker(BasePipelineWorkflow):
                 )
             CONSOLE_STDOUT.print(summary_table)
 
+        n_lost_success = self.count_lost_successes(old_statuses, new_statuses)
         if n_lost_success > 0:
             logger.warning(
                 f"{n_lost_success} participant-session(s) changed from "
                 f"{ProcessingStatusTable.status_success} to another status"
             )
+
+    def run_main(self):
+        """Run the tracker workflow."""
+        super().run_main()
+        old_statuses = self._get_pipeline_statuses()
+        self._update_status_file()
+        if not self.dry_run:
+            new_statuses = self._get_pipeline_statuses()
+            self._log_status_summary(old_statuses, new_statuses)
