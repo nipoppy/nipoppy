@@ -16,11 +16,11 @@ Below are some guidelines that could be helpful for potential contributors.
 
 ## All contributors
 
-This project follows the [all-contributors](https://allcontributors.org) specification. Contributors of any kind are acknowledged on the [Team](team.md#contributors) page. The `all-contributors` bot can be used to update the list of contributors -- instructions can be found [here](https://allcontributors.org/en/bot/usage/).
+This project follows the [all-contributors](https://allcontributors.org) specification. Contributors of any kind are acknowledged on the [Team](team.md#contributors) page. The `all-contributors` bot can be used to update the list of contributors -- instructions can be found in the [`all-contributors` bot documentation](https://allcontributors.org/en/bot/usage/).
 
 ## Contributing through GitHub
 
-Nipoppy development happens on [GitHub](https://github.com/). You will need an account to participate in issue threads and contribute code. Instructions for setting up an account can be found [here](https://docs.github.com/en/get-started/start-your-journey/creating-an-account-on-github).
+Nipoppy development happens on [GitHub](https://github.com/). You will need an account to participate in issue threads and contribute code. Instructions for setting up an account can be found in the [GitHub documentation](https://docs.github.com/en/get-started/start-your-journey/creating-an-account-on-github).
 
 ## Identifying an issue to work on
 
@@ -29,10 +29,11 @@ The best way to get started contributing is to explore the list of open issues i
 When you are ready to contribute, we welcome you to join the conversation through one of these issues, or open a new issue referencing a change you would like to see or contribute. Ensuring that a relevant issue is open before you start contributing code is important because it allows others in the project to discuss your idea and tell you where your contribution would be the most helpful.
 
 - **If the issue you want to work on already exists**: Comment on the open issue to indicate you would like to work on it, along with any clarification/implementation questions you have
+  - **Wait to be assigned**: Please wait until a maintainer assigns you to the issue before starting work.
   - If someone is already [assigned to the issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/assigning-issues-and-pull-requests-to-other-github-users), the task is actively being worked on and a solution will soon be proposed. Feel free to share some helpful resources or pointers that may be interesting to the person who is working the issue, and/or check back in a couple of days.
 
 - **If the issue you want to work on does not exist**: Open a new issue describing your proposed change and why it is necessary/beneficial. The more detail here, the better!
-  - This allows members of the Nipoppy developer team to confirm that you will not be overlapping with currently active work and that everyone is on the same page about the task to be accomplished.
+  - This allows members of the Nipoppy developer team to confirm that you will not be overlapping with currently active work and that everyone is on the same page about the task to be accomplished. Wait until the proposed change is discussed and the issue is assigned to you before starting work.
 
 If you would like to contribute but are not sure where to start, we recommend looking for open issues with the following labels:
 
@@ -47,22 +48,28 @@ If you would like to contribute but are not sure where to start, we recommend lo
 ## Developer environment setup
 
 > [!TIP]
-> You should use a Python environment dedicated to Nipoppy development (see [here](#python-env-instructions) for instructions).
+> You should use a Python environment dedicated to Nipoppy development (see the [Python environment instructions](#python-env-instructions)).
 
 First, [fork](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo) the [repository](https://github.com/nipoppy/nipoppy) on GitHub.
 
-Then, in a Terminal window, clone the repository and **install it with `dev` dependencies**:
+Then, in a Terminal window, clone the repository and **install it with `dev` dependencies** (requires `pip >= 25.1`):
 
 ```{code-block} console
 $ git clone https://github.com/nipoppy/nipoppy.git
 $ cd nipoppy
-$ pip install -e ".[dev]"
+$ pip install -e . --group dev
 ```
 
-Set up [`pre-commit`](https://pre-commit.com/) to apply automatic formatting/linting/etc. when making a new commit:
+Alternatively, if using [`uv`](https://docs.astral.sh/uv/), `uv sync` creates a virtual environment and installs the package along with the `dev` dependency group automatically:
 
 ```{code-block} console
-$ pre-commit install
+$ uv sync
+```
+
+Set up [`prek`](https://prek.j178.dev/) (a faster drop-in replacement for [`pre-commit`](https://pre-commit.com/)) to apply automatic formatting/linting/etc. when making a new commit:
+
+```{code-block} console
+$ prek install
 ```
 
 It is a good idea to create a new branch when you start working on a new issue. Branches can be created [through GitHub](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-and-deleting-branches-within-your-repository) or with the `git` command-line in the Terminal.
@@ -75,6 +82,9 @@ To keep up with changes in the Nipoppy repository while you work and avoid merge
 ## Pull requests
 
 All changes to the `main` branch of the code repository need to be done through GitHub [pull requests (PRs)](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request).
+
+> [!WARNING]
+> Before submitting a pull request, ensure that you are assigned to the corresponding issue. Pull requests will be closed if the issue is not assigned to the person opening the PR.
 
 Nipoppy PR reviews may use the following emoji signifiers:
 

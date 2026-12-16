@@ -16,15 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-
-    - uses: actions/setup-python@v7
+    - uses: astral-sh/setup-uv@v10.3.3
       with:
         python-version: ${{ env.PYTHON_VERSION }}
+        activate-environment: true
 
     - name: Install package with doc dependencies
       run: |
-        pip install -U pip
-        pip install .[doc]
+        uv sync --no-dev --group doc
 
     - name: Generate JSON schemas for docs
       run: |
@@ -41,15 +40,14 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@v7
-
-    - uses: actions/setup-python@v7
+    - uses: astral-sh/setup-uv@v10.3.3
       with:
         python-version: ${{ env.PYTHON_VERSION }}
+        activate-environment: true
 
     - name: Install package with test dependencies
       run: |
-        pip install -U pip
-        pip install .[tests]
+        uv sync --no-dev --group test
 
     - name: Run pytest linkcheck tests
       run: |

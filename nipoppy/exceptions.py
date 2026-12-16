@@ -11,7 +11,7 @@ class ReturnCode(IntEnum):
 
     SUCCESS = 0
     FAILURE = 1  # Generic or unspecified failure
-    INVALID_COMMAND = 2  # Invalid or excess argument(s)
+    INVALID_ARGUMENT = 2  # Invalid or excess argument(s)
 
     # 64-78: OS specified return codes
     # Reference: https://docs.python.org/3/library/os.html#os._exit
@@ -43,7 +43,7 @@ class NipoppyError(Exception):
     """Base exception class for all nipoppy errors."""
 
     code = ReturnCode.KNOWN_FAILURE
-    default_hint = ""
+    default_hint: str | None = None
 
     def __init__(self, message: str = "", hint: str | None = None):
         self.message = message
@@ -54,7 +54,7 @@ class NipoppyError(Exception):
         return self.message
 
     @property
-    def troubleshooting_hint(self) -> str:
+    def troubleshooting_hint(self) -> str | None:
         """Return the troubleshooting hint attached to this error."""
         return self.default_hint if self.hint is None else self.hint
 
@@ -129,6 +129,15 @@ class WorkflowError(NipoppyError, RuntimeError):
 
     code = ReturnCode.WORKFLOW_FAILURE
     default_hint = "Rerun with --verbose for additional context."
+
+
+class InvalidArgumentError(NipoppyError, ValueError):
+    """Exception raised for invalid arguments."""
+
+    code = ReturnCode.INVALID_ARGUMENT
+    default_hint = (
+        "Invalid argument(s) provided. Use check the documentation for valid options."
+    )
 
 
 ####################

@@ -4,7 +4,7 @@ This guide shows how to run a pipeline with Nipoppy.
 
 ## Listing installed pipelines
 
-The `nipoppy pipeline list` command displays pipelines that can be run for a given dataset. Here is an example command output:
+The `nipoppy pipeline list` command displays pipelines that can be run for a given study. Here is an example command output:
 
 ```
 INFO     Available bidsification pipelines and versions:
@@ -27,6 +27,7 @@ If the pipeline you want to run is not listed, you will have to [install](<proje
 ## Running the pipeline
 
 The command to run a pipeline depends on the **pipeline type**:
+
 - BIDSification pipelines: [`nipoppy bidsify`](<project:../../reference/cli_reference/bidsify.rst>)
 - Processing pipelines: [`nipoppy process`](<project:../../reference/cli_reference/process.rst>)
 - Extraction pipelines: [`nipoppy extract`](<project:../../reference/cli_reference/extract.rst>)
@@ -35,7 +36,7 @@ The minimal command to run any of these commands is:
 
 ```console
 $ nipoppy <SUBCOMMAND> \
-    --dataset <NIPOPPY_PROJECT_ROOT> \
+    --study <NIPOPPY_STUDY_ROOT> \
     --pipeline <PIPELINE_NAME>
 ```
 
@@ -49,7 +50,7 @@ The above command will run the pipeline on all participants and/or sessions who 
 
 ```console
 $ nipoppy <SUBCOMMAND> \
-    --dataset <NIPOPPY_PROJECT_ROOT> \
+    --study <NIPOPPY_STUDY_ROOT> \
     --pipeline <PIPELINE_NAME> \
     --participant-id <PARTICIPANT_ID> \
     --session-id <SESSION_ID>
@@ -61,7 +62,7 @@ We recommend always testing a new pipeline **in simulate mode** with a single pa
 
 ```console
 $ nipoppy process \
-    --dataset <NIPOPPY_PROJECT_ROOT> \
+    --study <NIPOPPY_STUDY_ROOT> \
     --pipeline fmriprep \
     --pipeline-version 24.1.1 \
     --participant-id <PARTICIPANT_ID> \

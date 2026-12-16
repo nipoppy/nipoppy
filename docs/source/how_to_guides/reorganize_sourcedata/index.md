@@ -17,9 +17,12 @@ The Nipoppy directory tree for the imaging sourcedata looks like the following:
 
 **Example content for the imaging sourcedata directories:**
 
+<!-- markdownlint-disable MD036 -->
+
 <table><tr><td valign="top">
 
 **downloads**
+
 ```
 ├── downloads
 │   ├── example.zip
@@ -45,6 +48,7 @@ or
 </td><td valign="top">
 
 **pre-reorg**
+
 ```
 ├── pre_reorg
 │   ├── 01
@@ -73,6 +77,7 @@ or
 </td><td valign="top">
 
 **post-reorg**
+
 ```
 ├── post_reorg
 │   ├── sub-01
@@ -99,6 +104,8 @@ sub- and ses- prefix added
 
 </td></tr></table>
 
+<!-- markdownlint-enable MD036 -->
+
 ## `nipoppy reorg`
 
 ### Requirements for running `nipoppy reorg`
@@ -106,7 +113,7 @@ sub- and ses- prefix added
 - uncompressed DICOM sourcedata in {{dpath_pre_reorg}}. You can check this by running
 
 ```console
-$ nipoppy status --dataset <NIPOPPY_PROJECT_ROOT>
+$ nipoppy status --study <NIPOPPY_STUDY_ROOT>
 ```
 
 The output should list the number of participants that are present in both the {term}`manifest file` and in {{dpath_pre_reorg}} but are not in {{dpath_post_reorg}} yet, according to the {term}`curation status file`. These are the participants and session Nipoppy will loop over when running `nipoppy reorg`. If you feel like the information of `nipoppy status` is outdated, you can run `nipoppy track-curation` to update.
@@ -118,17 +125,18 @@ The output should list the number of participants that are present in both the {
 If all of these requirements are satisfied, you can run
 
 ```console
-$ nipoppy reorg --dataset <NIPOPPY_PROJECT_ROOT>
+$ nipoppy reorg --study <NIPOPPY_STUDY_ROOT>
 ```
 
 For each participant-session pair, Nipoppy
+
 - "copies" (the default is to create symlinks) files from the {{dpath_pre_reorg}} directory to the {{dpath_post_reorg}} directory into a flat list
 - adds a `sub-` prefix to all participant folders and a `ses-` prefix to all session folders
 
 You can check the successful reorganization in the {term}`curation status file` or simply by running
 
 ```console
-$ nipoppy status --dataset <NIPOPPY_PROJECT_ROOT>
+$ nipoppy status --study <NIPOPPY_STUDY_ROOT>
 ```
 
 ### Customizing the `nipoppy reorg` behavior
@@ -138,7 +146,7 @@ If the file organization in {{dpath_pre_reorg}} does not follow a subject-first,
 (dicom-dir-map-example)=
 If the raw imaging data are not organized in any of these two structures, a custom tab-separated file can be created to map each unique participant-session pair to a directory path (relative to {{dpath_pre_reorg}}). This path to this mapping file must be specified in the `"DICOM_DIR_MAP_FILE"` in the {term}`global configuration file <DICOM_DIR_MAP_FILE>`. See the {ref}`schema reference <dicom-dir-map-schema>` for more information.
 
-Here is an example file for a dataset that already uses the `ses-` prefix for sessions:
+Here is an example file for a study that already uses the `ses-` prefix for sessions:
 
 ```{csv-table}
 ---

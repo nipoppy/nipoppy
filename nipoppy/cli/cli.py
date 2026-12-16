@@ -18,15 +18,14 @@ except ImportError:
         return decorator
 
 
-from nipoppy.cli import exception_handler
 from nipoppy.cli.groups import OrderedAliasedGroupWithDotenv
 from nipoppy.cli.options import (
-    dataset_option,
     dep_params,
     global_options,
     layout_option,
     pipeline_options,
     runners_options,
+    study_option,
 )
 from nipoppy.cli.pipeline_catalog import pipeline
 from nipoppy.env import FPATH_USER_CONFIG, PROGRAM_VERSION
@@ -36,7 +35,6 @@ click.rich_click.OPTION_GROUPS = {
         {
             "name": "Command-specific",
             "options": [
-                "--dataset",
                 "--pipeline",
                 "--pipeline-version",
                 "--pipeline-step",
@@ -51,9 +49,12 @@ click.rich_click.OPTION_GROUPS = {
                 "--size",
                 "--zenodo-id",
                 "--password-file",
-                "--sandbox",
                 "--community",
+                "--sandbox",
                 "--regenerate",
+                "--type",
+                "--source-descriptor",
+                "--skip-container",
             ],
         },
         {
@@ -85,6 +86,7 @@ click.rich_click.OPTION_GROUPS = {
         {
             "name": "Miscellaneous",
             "options": [
+                "--study",
                 "--force",
                 "--assume-yes",
                 "--layout",
@@ -109,12 +111,12 @@ def cli():
     """Organize and process neuroimaging-clinical datasets."""
 
 
-if cli.commands.get("gui"):
+if cli.commands.get("gui") is not None:
     cli.commands["gui"].hidden = True
 
 
 @cli.command()
-@dataset_option
+@study_option
 @click.option(
     "--bids-source",
     type=click.Path(exists=True, file_okay=False, path_type=Path, resolve_path=True),
@@ -156,12 +158,11 @@ def init(**params):
     from nipoppy.workflows.dataset_init import InitWorkflow
 
     params = dep_params(**params)
-    with exception_handler(InitWorkflow(**params)) as workflow:
-        workflow.run()
+    InitWorkflow(**params).run_and_exit()
 
 
 @cli.command()
-@dataset_option
+@study_option
 @click.option(
     "--regenerate",
     is_flag=True,
@@ -178,12 +179,11 @@ def track_curation(**params):
     from nipoppy.workflows.track_curation import TrackCurationWorkflow
 
     params = dep_params(**params)
-    with exception_handler(TrackCurationWorkflow(**params)) as workflow:
-        workflow.run()
+    TrackCurationWorkflow(**params).run_and_exit()
 
 
 @cli.command()
-@dataset_option
+@study_option
 @click.option(
     "--copy-files",
     is_flag=True,
@@ -203,18 +203,17 @@ def track_curation(**params):
 def reorg(**params):
     """(Re)organize raw (DICOM) files.
 
-    From ``<NIPOPPY_PROJECT_ROOT>/sourcedata/imaging/pre_reorg`` to
-    ``<NIPOPPY_PROJECT_ROOT>/sourcedata/imaging/post_reorg``
+    From ``<NIPOPPY_STUDY_ROOT>/sourcedata/imaging/pre_reorg`` to
+    ``<NIPOPPY_STUDY_ROOT>/sourcedata/imaging/post_reorg``
     """
     from nipoppy.workflows.dicom_reorg import DicomReorgWorkflow
 
     params = dep_params(**params)
-    with exception_handler(DicomReorgWorkflow(**params)) as workflow:
-        workflow.run()
+    DicomReorgWorkflow(**params).run_and_exit()
 
 
 @cli.command()
-@dataset_option
+@study_option
 @runners_options
 @global_options
 @layout_option
@@ -223,12 +222,11 @@ def bidsify(**params):
     from nipoppy.workflows.bids_conversion import BIDSificationRunner
 
     params = dep_params(**params)
-    with exception_handler(BIDSificationRunner(**params)) as workflow:
-        workflow.run()
+    BIDSificationRunner(**params).run_and_exit()
 
 
 @cli.command()
-@dataset_option
+@study_option
 @runners_options
 @click.option(
     "--tar",
@@ -246,12 +244,11 @@ def process(**params):
     from nipoppy.workflows.processing_runner import ProcessingRunner
 
     params = dep_params(**params)
-    with exception_handler(ProcessingRunner(**params)) as workflow:
-        workflow.run()
+    ProcessingRunner(**params).run_and_exit()
 
 
 @cli.command()
-@dataset_option
+@study_option
 @pipeline_options
 @click.option(
     "--n-jobs",
@@ -266,12 +263,11 @@ def track_processing(**params):
     from nipoppy.workflows.tracker import PipelineTracker
 
     params = dep_params(**params)
-    with exception_handler(PipelineTracker(**params)) as workflow:
-        workflow.run()
+    PipelineTracker(**params).run_and_exit()
 
 
 @cli.command()
-@dataset_option
+@study_option
 @runners_options
 @global_options
 @layout_option
@@ -280,12 +276,11 @@ def extract(**params):
     from nipoppy.workflows.extractor import ExtractionRunner
 
     params = dep_params(**params)
-    with exception_handler(ExtractionRunner(**params)) as workflow:
-        workflow.run()
+    ExtractionRunner(**params).run_and_exit()
 
 
 @cli.command()
-@dataset_option
+@study_option
 @global_options
 @layout_option
 def status(**params):
@@ -293,8 +288,7 @@ def status(**params):
     from nipoppy.workflows.dataset_status import StatusWorkflow
 
     params = dep_params(**params)
-    with exception_handler(StatusWorkflow(**params)) as workflow:
-        workflow.run()
+    StatusWorkflow(**params).run_and_exit()
 
 
 ######################################
