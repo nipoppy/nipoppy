@@ -5,6 +5,7 @@ from __future__ import annotations
 # Shutdown pattern reference:
 # https://oneuptime.com/blog/post/2026-02-06-otel-sdk-shutdown-python-atexit-sigterm/view
 import atexit
+import io
 import os
 import select
 import signal
@@ -260,24 +261,75 @@ class _TelemetryHandler:
         self._initialized = False
 
 
+def parse_telemetry_value(value: str) -> bool:
+    """Parse a telemetry preference string, failing closed on invalid values.
+
+    Parameters
+    ----------
+    value : str
+        Raw string value from the telemetry environment variable.
+
+    Returns
+    -------
+    bool
+        True for ``"1"``/``"true"``, False for ``"0"``/``"false"`` or invalid values.
+    """
+    normalized = value.strip().lower()
+    if normalized in ("1", "true"):
+        return True
+    if normalized in ("0", "false"):
+        return False
+
+    logger.warning(
+        f"Invalid value {value!r} for {TELEMETRY_ENV_VAR}; "
+        "expected '1'/'true' or '0'/'false'. Disabling telemetry."
+    )
+    return False
+
+
 def get_telemetry_preference() -> bool | None:
-    """Return the recorded telemetry preference, or None if there is none."""
+    """Return the recorded telemetry preference, or None if unset.
+
+    Returns
+    -------
+    bool | None
+        True if opted in, False if opted out or invalid, or None if unset.
+    """
     value = os.getenv(TELEMETRY_ENV_VAR)
     if value is None:
         return None
-    return value.strip().lower() in ("1", "true")
+    return parse_telemetry_value(value)
 
 
 def prompt_for_telemetry_preference(
     timeout: float = TELEMETRY_PROMPT_TIMEOUT_SECONDS,
-) -> bool:
+) -> bool | None:
     """Ask whether to enable telemetry, defaulting to No.
 
-    Returns False without asking when there is no terminal to prompt on, and when
-    the user does not answer within ``timeout`` seconds.
+    Returns None without blocking when stdin or stdout is not an interactive
+    terminal, on timeout, on EOF, or if stdin cannot be waited on.
+
+    Parameters
+    ----------
+    timeout : float, optional
+        Seconds to wait for a response before skipping, by default
+        ``TELEMETRY_PROMPT_TIMEOUT_SECONDS``.
+
+    Returns
+    -------
+    bool | None
+        True for explicit yes, False for explicit no/Enter, or None if no
+        interactive response was received.
     """
-    if not sys.stdin.isatty():
-        return False
+    try:
+        if (
+            not sys.stdin.isatty()
+            or not CONSOLE_STDOUT.is_interactive
+            or not CONSOLE_STDOUT.is_terminal
+        ):
+            return None
+    except (OSError, ValueError):
+        return None
 
     CONSOLE_STDOUT.print(
         f"{PROGRAM_NAME} can send anonymous usage statistics (command name, "
@@ -286,10 +338,28 @@ def prompt_for_telemetry_preference(
         f"Enable telemetry for this dataset? [y/N] (No after {timeout:g}s)",
         markup=False,
     )
-    ready, _, _ = select.select([sys.stdin], [], [], timeout)
+    try:
+        ready, _, _ = select.select([sys.stdin], [], [], timeout)
+    except (OSError, ValueError, io.UnsupportedOperation) as e:
+        logger.debug(f"Failed to wait for telemetry prompt input: {e}")
+        return None
+
     if not ready:
-        return False
-    return sys.stdin.readline().strip().lower() in ("y", "yes")
+        CONSOLE_STDOUT.print(
+            "No response received; telemetry disabled for this run.",
+            markup=False,
+        )
+        return None
+
+    try:
+        response = sys.stdin.readline()
+    except (OSError, ValueError) as e:
+        logger.debug(f"Failed to read telemetry prompt input: {e}")
+        return None
+
+    if response == "":
+        return None
+    return response.strip().lower() in ("y", "yes")
 
 
 _telemetry_handler: _TelemetryHandler | None = None

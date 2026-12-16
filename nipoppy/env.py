@@ -68,7 +68,9 @@ TELEMETRY_PROMPT_TIMEOUT_SECONDS = 10
 
 # dotenv files
 # from highest to lowest priority
-DEFAULT_DOTENV_PATHS = ("[[NIPOPPY_DPATH_ROOT]]/.env", "~/.nipoppy/.env")
+FPATH_STUDY_DOTENV = "[[NIPOPPY_DPATH_ROOT]]/.env"
+FPATH_USER_DOTENV = "~/.nipoppy/.env"
+DEFAULT_DOTENV_PATHS = (FPATH_STUDY_DOTENV, FPATH_USER_DOTENV)
 
 
 class ContainerCommandEnum(str, Enum):

@@ -309,6 +309,7 @@ def test_run_command_quiet(caplog: pytest.LogCaptureFixture):
     assert message in caplog.text
 
 
+@pytest.mark.no_xdist
 @pytest.mark.parametrize(
     "preference,expect_telemetry",
     [("1", True), ("0", False), (None, False)],
@@ -316,19 +317,21 @@ def test_run_command_quiet(caplog: pytest.LogCaptureFixture):
 def test_run_setup_respects_telemetry_preference(
     workflow: BaseWorkflow,
     monkeypatch: pytest.MonkeyPatch,
+    mocker: pytest_mock.MockerFixture,
     caplog: pytest.LogCaptureFixture,
-    preference,
-    expect_telemetry,
+    preference: str | None,
+    expect_telemetry: bool,
 ):
     if preference is None:
         monkeypatch.delenv(TELEMETRY_ENV_VAR)
     else:
         monkeypatch.setenv(TELEMETRY_ENV_VAR, preference)
-    monkeypatch.setattr(
-        "nipoppy.workflows.base.get_telemetry_handler", lambda: "handler"
+    mocked_get_handler = mocker.patch(
+        "nipoppy.workflows.base.get_telemetry_handler", return_value="handler"
     )
 
     workflow.run_setup()
 
+    assert mocked_get_handler.called is expect_telemetry
     assert (workflow._telemetry is not None) is expect_telemetry
     assert f"Telemetry enabled: {expect_telemetry}" in caplog.text

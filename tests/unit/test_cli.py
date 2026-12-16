@@ -485,7 +485,12 @@ def test_cli_command(
 
 @pytest.mark.parametrize(
     "recorded,flag,expected",
-    [("1", "--notrack", "0"), ("0", "--telemetry", "1"), ("1", None, "1")],
+    [
+        ("1", "--no-telemetry", "0"),
+        ("0", "--telemetry", "1"),
+        ("1", None, "1"),
+        ("0", None, "0"),
+    ],
 )
 def test_cli_telemetry_flag(
     recorded: str,
@@ -504,6 +509,45 @@ def test_cli_telemetry_flag(
     _assert_command_success(args)
 
     assert os.environ[TELEMETRY_ENV_VAR] == expected
+
+
+@pytest.mark.no_xdist
+def test_cli_telemetry_invalid_env_var_disables_safely(
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: pytest_mock.MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+):
+    monkeypatch.setenv(TELEMETRY_ENV_VAR, "garbage")
+    mocker.patch("nipoppy.workflows.dataset_status.StatusWorkflow.run")
+
+    _assert_command_success(["status", "--study", str(tmp_path)])
+
+    assert os.environ[TELEMETRY_ENV_VAR] == "0"
+    assert f"Invalid value 'garbage' for {TELEMETRY_ENV_VAR}" in caplog.text
+
+
+def test_cli_telemetry_flag_overrides_dotenv(
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: pytest_mock.MockerFixture,
+    tmp_path: Path,
+):
+    dpath_home = tmp_path / "home"
+    fpath_user_dotenv = dpath_home / ".nipoppy" / ".env"
+    fpath_user_dotenv.parent.mkdir(parents=True)
+    fpath_user_dotenv.write_text(f"{TELEMETRY_ENV_VAR}=1\n")
+
+    dpath_study = tmp_path / "study"
+    dpath_study.mkdir()
+    (dpath_study / ".env").write_text(f"{TELEMETRY_ENV_VAR}=1\n")
+
+    monkeypatch.setenv("HOME", str(dpath_home))
+    monkeypatch.delenv(TELEMETRY_ENV_VAR, raising=False)
+    mocker.patch("nipoppy.workflows.dataset_status.StatusWorkflow.run")
+
+    _assert_command_success(["status", "--study", str(dpath_study), "--no-telemetry"])
+
+    assert os.environ[TELEMETRY_ENV_VAR] == "0"
 
 
 @pytest.mark.parametrize("command", list_cli_commands(cli))

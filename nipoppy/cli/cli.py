@@ -78,7 +78,6 @@ click.rich_click.OPTION_GROUPS = {
             "options": [
                 "--verbose",
                 "--dry-run",
-                "--telemetry",
                 "--simulate",
                 "--keep-workdir",
             ],
@@ -90,6 +89,7 @@ click.rich_click.OPTION_GROUPS = {
                 "--force",
                 "--assume-yes",
                 "--layout",
+                "--telemetry",
                 "--help",
             ],
         },

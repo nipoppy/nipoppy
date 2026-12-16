@@ -88,6 +88,19 @@ def dep_params(**params):
     return params
 
 
+class _TelemetryOption(click.RichOption):
+    """Boolean flag option that parses telemetry env var values safely."""
+
+    def type_cast_value(self, ctx, value):
+        """Parse boolean flag and env var values without failing on invalid input."""
+        if isinstance(value, bool) or value is None:
+            return value
+
+        from nipoppy.workflows.services.telemetry import parse_telemetry_value
+
+        return parse_telemetry_value(str(value))
+
+
 def _set_telemetry(ctx, param, value):
     if value is not None:
         os.environ[TELEMETRY_ENV_VAR] = "1" if value else "0"
@@ -108,11 +121,14 @@ def global_options(func):
         help="Print commands but do not execute them.",
     )(func)
     func = click.option(
-        "--telemetry/--notrack",
+        "--telemetry/--no-telemetry",
+        cls=_TelemetryOption,
         default=None,
+        envvar=TELEMETRY_ENV_VAR,
+        show_envvar=True,
         expose_value=False,
         callback=_set_telemetry,
-        help="Send (or do not send) anonymous usage statistics for this run.",
+        help="Enable or disable anonymous usage statistics for this run.",
     )(func)
     return func
 

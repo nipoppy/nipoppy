@@ -414,7 +414,7 @@ class _FakeTTY(io.StringIO):
 
 
 class TestGetTelemetryPreference:
-    def test_unset_is_none(self, monkeypatch):
+    def test_unset_is_none(self, monkeypatch: pytest.MonkeyPatch):
         """No recorded preference is distinguishable from an opt-out."""
         monkeypatch.delenv(TELEMETRY_ENV_VAR)
         assert get_telemetry_preference() is None
@@ -427,43 +427,108 @@ class TestGetTelemetryPreference:
             (" True ", True),
             ("0", False),
             ("false", False),
-            ("", False),
-            ("garbage", False),
+            (" False ", False),
         ],
     )
-    def test_values(self, monkeypatch, value, expected):
-        """Only 1 and true (any case) opt in."""
+    def test_valid_values(
+        self, monkeypatch: pytest.MonkeyPatch, value: str, expected: bool
+    ):
+        """Only 1 and true (any case) opt in; 0 and false opt out."""
         monkeypatch.setenv(TELEMETRY_ENV_VAR, value)
         assert get_telemetry_preference() is expected
 
+    @pytest.mark.no_xdist
+    @pytest.mark.parametrize("value", ["", "garbage"])
+    def test_invalid_values_warn_and_disable(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        value: str,
+    ):
+        """Invalid values log a warning and safely disable telemetry."""
+        monkeypatch.setenv(TELEMETRY_ENV_VAR, value)
+        assert get_telemetry_preference() is False
+        assert f"Invalid value {value!r} for {TELEMETRY_ENV_VAR}" in caplog.text
+
 
 class TestPromptForTelemetryPreference:
-    def test_no_prompt_without_a_terminal(self, monkeypatch, mocker):
-        """Non-interactive runs are never blocked waiting for input."""
-        monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+    def _mock_interactive_console(self, mocker: pytest_mock.MockerFixture):
+        mock_console = mocker.patch.object(telemetry_module, "CONSOLE_STDOUT")
+        mock_console.is_interactive = True
+        mock_console.is_terminal = True
+        return mock_console
+
+    def test_no_prompt_without_a_terminal(self, mocker: pytest_mock.MockerFixture):
+        """Non-interactive runs return None immediately without waiting."""
+        self._mock_interactive_console(mocker)
+        mocker.patch.object(telemetry_module.sys, "stdin", io.StringIO("y\n"))
         mocked_select = mocker.patch.object(telemetry_module.select, "select")
 
-        assert prompt_for_telemetry_preference() is False
+        assert prompt_for_telemetry_preference() is None
+        mocked_select.assert_not_called()
+
+    def test_no_prompt_when_console_not_interactive(
+        self, mocker: pytest_mock.MockerFixture
+    ):
+        """Non-interactive console returns None immediately without waiting."""
+        mock_console = mocker.patch.object(telemetry_module, "CONSOLE_STDOUT")
+        mock_console.is_interactive = False
+        mock_console.is_terminal = False
+        mocker.patch.object(telemetry_module.sys, "stdin", _FakeTTY("y\n"))
+        mocked_select = mocker.patch.object(telemetry_module.select, "select")
+
+        assert prompt_for_telemetry_preference() is None
         mocked_select.assert_not_called()
 
     @pytest.mark.parametrize(
         "answer,expected",
         [("y\n", True), ("YES\n", True), ("n\n", False), ("\n", False)],
     )
-    def test_answer(self, monkeypatch, answer, expected):
-        """Only an explicit yes opts in."""
-        monkeypatch.setattr("sys.stdin", _FakeTTY(answer))
-        monkeypatch.setattr(
-            telemetry_module.select, "select", lambda r, w, x, t: (r, [], [])
+    def test_answer(
+        self,
+        mocker: pytest_mock.MockerFixture,
+        answer: str,
+        expected: bool,
+    ):
+        """Only an explicit yes opts in; explicit no/Enter returns False."""
+        self._mock_interactive_console(mocker)
+        mocker.patch.object(telemetry_module.sys, "stdin", _FakeTTY(answer))
+        mocker.patch.object(
+            telemetry_module.select,
+            "select",
+            side_effect=lambda r, w, x, t: (r, [], []),
         )
         assert prompt_for_telemetry_preference() is expected
 
-    def test_timeout_means_no(self, monkeypatch, mocker):
-        """No answer within the timeout opts out."""
-        monkeypatch.setattr("sys.stdin", _FakeTTY("y\n"))
+    def test_timeout_returns_none(self, mocker: pytest_mock.MockerFixture):
+        """No answer within the timeout returns None without saving a choice."""
+        self._mock_interactive_console(mocker)
+        mocker.patch.object(telemetry_module.sys, "stdin", _FakeTTY("y\n"))
         mocked_select = mocker.patch.object(
             telemetry_module.select, "select", return_value=([], [], [])
         )
 
-        assert prompt_for_telemetry_preference(timeout=3) is False
+        assert prompt_for_telemetry_preference(timeout=3) is None
         assert mocked_select.call_args.args[3] == 3
+
+    def test_eof_returns_none(self, mocker: pytest_mock.MockerFixture):
+        """EOF on stdin returns None."""
+        self._mock_interactive_console(mocker)
+        mocker.patch.object(telemetry_module.sys, "stdin", _FakeTTY(""))
+        mocker.patch.object(
+            telemetry_module.select,
+            "select",
+            side_effect=lambda r, w, x, t: (r, [], []),
+        )
+
+        assert prompt_for_telemetry_preference() is None
+
+    def test_select_error_returns_none(self, mocker: pytest_mock.MockerFixture):
+        """An unsupported stdin stream fails safely and returns None."""
+        self._mock_interactive_console(mocker)
+        mocker.patch.object(telemetry_module.sys, "stdin", _FakeTTY("y\n"))
+        mocker.patch.object(
+            telemetry_module.select, "select", side_effect=OSError("bad fd")
+        )
+
+        assert prompt_for_telemetry_preference() is None
