@@ -166,7 +166,7 @@ class BoutiquesLegacyAPI(BoutiquesAPI):
             LoadError,
         ) as exception:
             raise ConfigError(
-                f"Descriptor {descriptor} is invalid: run `bosh validate` for more details"  # noqa: E501
+                f"Descriptor {descriptor.source} is invalid: run `bosh validate` for more details"  # noqa: E501
             ) from exception
 
     @override
@@ -187,7 +187,7 @@ class BoutiquesLegacyAPI(BoutiquesAPI):
             LoadError,
         ) as exception:
             raise ConfigError(
-                f"Invocation {invocation} is invalid: {str(exception)}"
+                f"Invocation {invocation.source} is invalid: {str(exception)}"
             ) from exception
 
     @override

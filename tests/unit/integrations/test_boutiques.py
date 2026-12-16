@@ -225,12 +225,12 @@ class TestBoutiquesAPI:
             (
                 DescriptorFile.from_json_str("{}"),
                 ConfigError,
-                "Descriptor .* is invalid",
+                "Descriptor {} is invalid",
             ),
             (
                 DescriptorFile.from_path(DPATH_TEST_DATA / "descriptor-invalid.json"),
                 ConfigError,
-                "Descriptor .* is invalid",
+                f"Descriptor {DPATH_TEST_DATA / 'descriptor-invalid.json'} is invalid",
             ),
         ],
     )
@@ -266,12 +266,12 @@ class TestBoutiquesAPI:
             (
                 InvocationFile.from_json_str('{"invalid_key": "value"}'),
                 ConfigError,
-                "Invocation .* is invalid",
+                'Invocation {"invalid_key": "value"} is invalid',
             ),
             (
                 InvocationFile.from_path(DPATH_TEST_DATA / "invocation-invalid.json"),
                 ConfigError,
-                "Invocation .* is invalid",
+                f"Invocation {DPATH_TEST_DATA / 'invocation-invalid.json'} is invalid",
             ),
         ],
     )
