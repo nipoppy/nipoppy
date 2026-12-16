@@ -18,9 +18,7 @@ from nipoppy.env import ConfigType, PipelineTypeEnum
 from nipoppy.exceptions import ConfigError, FileOperationError
 from nipoppy.integrations.boutiques import DescriptorFile
 from nipoppy.pipeline_validation import (
-    _check_descriptor_file,
     _check_hpc_config_file,
-    _check_invocation_file,
     _check_no_subdirectories,
     _check_pipeline_files,
     _check_pybids_ignore_file,
@@ -81,65 +79,6 @@ def test_load_pipeline_config_file_invalid(fpath, exception_class, exception_mes
         _load_pipeline_config_file(fpath)
 
 
-def test_check_descriptor_file(caplog: pytest.LogCaptureFixture):
-    assert isinstance(
-        _check_descriptor_file(DPATH_TEST_DATA / "descriptor-valid.json"),
-        DescriptorFile,
-    )
-    assert len(caplog.records) == 0
-
-
-def test_check_descriptor_file_deprecation_warning(caplog: pytest.LogCaptureFixture):
-
-    _check_descriptor_file(DPATH_TEST_DATA / "descriptor-deprecated.json")
-
-    assert any(
-        [
-            record.levelno == logging.WARNING
-            and "This will be deprecated in the future" in record.message
-            for record in caplog.records
-        ]
-    )
-
-
-def test_check_descriptor_file_deprecation_error():
-
-    with pytest.raises(
-        ConfigError,
-        match="Descriptor file .* contains Nipoppy-specific template variables",
-    ):
-        _check_descriptor_file(
-            DPATH_TEST_DATA / "descriptor-deprecated.json", strict=True
-        )
-
-
-def test_check_descriptor_file_invalid():
-    with pytest.raises(ConfigError, match="Descriptor .* is invalid"):
-        _check_descriptor_file(DPATH_TEST_DATA / "descriptor-invalid.json")
-
-
-def test_check_invocation_file(valid_descriptor: DescriptorFile):
-    _check_invocation_file(DPATH_TEST_DATA / "invocation-valid.json5", valid_descriptor)
-
-
-@pytest.mark.parametrize(
-    "fpath,exception_class,exception_message",
-    [
-        (Path("fake_path.json"), FileOperationError, "File not found: fake_path.json"),
-        (
-            DPATH_TEST_DATA / "invocation-invalid.json",
-            ConfigError,
-            "Invocation .* is invalid",
-        ),
-    ],
-)
-def test_check_invocation_file_invalid(
-    fpath: Path, exception_class, exception_message, valid_descriptor
-):
-    with pytest.raises(exception_class, match=exception_message):
-        _check_invocation_file(fpath, valid_descriptor)
-
-
 def test_check_hpc_config_file():
     _check_hpc_config_file(DPATH_TEST_DATA / "hpc_config-valid.json5")
 
@@ -196,7 +135,12 @@ def test_check_pybids_ignore_file_invalid(fpath, exception_class, exception_mess
 @pytest.mark.parametrize(
     "pipeline_config_data,pipeline_class,n_files_expected,strict",
     [
-        ({"STEPS": [{}]}, BasePipelineConfig, 0, False),
+        (
+            {"STEPS": [{}]},
+            BasePipelineConfig,
+            0,
+            False,
+        ),
         (
             {
                 "STEPS": [
@@ -267,10 +211,7 @@ def test_check_pipeline_files(
     strict,
     mocker: pytest_mock.MockFixture,
 ):
-    mocked_check_descriptor_file = mocker.patch(
-        "nipoppy.pipeline_validation._check_descriptor_file",
-        wraps=_check_descriptor_file,
-    )
+    mocked_descriptor_validate = mocker.spy(DescriptorFile, "validate")
 
     pipeline_config = pipeline_class(**pipeline_config_data, **valid_config_data)
     files = _check_pipeline_files(pipeline_config, DPATH_TEST_DATA, strict=strict)
@@ -280,8 +221,9 @@ def test_check_pipeline_files(
     assert n_files_expected == len(files)
 
     if n_files_expected > 0:
-        mocked_check_descriptor_file.assert_called()
-        assert mocked_check_descriptor_file.call_args[1].get("strict") == strict
+        assert mocked_descriptor_validate.call_count == len(pipeline_config.STEPS)
+        for call_args in mocked_descriptor_validate.call_args_list:
+            assert call_args[1]["strict"] == strict
 
 
 @pytest.mark.no_xdist
