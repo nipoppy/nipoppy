@@ -56,6 +56,7 @@ class ProcessingRunner(Runner):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
         hpc: str | None = None,
     ):
         super().__init__(
@@ -72,6 +73,7 @@ class ProcessingRunner(Runner):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
             hpc=hpc,
             simulate=simulate,
             keep_workdir=keep_workdir,

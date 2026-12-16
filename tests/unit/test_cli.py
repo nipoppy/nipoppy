@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import inspect
 import logging
-import os
 import shlex
 from pathlib import Path
 
@@ -486,45 +485,52 @@ def test_cli_command(
 @pytest.mark.parametrize(
     "recorded,flag,expected",
     [
-        ("1", "--no-telemetry", "0"),
-        ("0", "--telemetry", "1"),
-        ("1", None, "1"),
-        ("0", None, "0"),
+        ("1", "--no-telemetry", False),
+        ("0", "--telemetry", True),
+        ("1", None, True),
+        ("0", None, False),
+        ("true", None, True),
+        ("false", None, False),
+        (None, None, None),
+        (None, "--telemetry", True),
+        (None, "--no-telemetry", False),
     ],
 )
 def test_cli_telemetry_flag(
-    recorded: str,
+    recorded: str | None,
     flag: str | None,
-    expected: str,
+    expected: bool | None,
     monkeypatch: pytest.MonkeyPatch,
     mocker: pytest_mock.MockerFixture,
     tmp_path: Path,
 ):
-    monkeypatch.setenv(TELEMETRY_ENV_VAR, recorded)
-    mocker.patch("nipoppy.workflows.dataset_status.StatusWorkflow.run")
+    if recorded is None:
+        monkeypatch.delenv(TELEMETRY_ENV_VAR, raising=False)
+    else:
+        monkeypatch.setenv(TELEMETRY_ENV_VAR, recorded)
+    mocked_workflow_cls = mocker.patch(
+        "nipoppy.workflows.dataset_status.StatusWorkflow"
+    )
     args = ["status", "--study", str(tmp_path)]
     if flag is not None:
         args.append(flag)
 
     _assert_command_success(args)
 
-    assert os.environ[TELEMETRY_ENV_VAR] == expected
+    mocked_workflow_cls.assert_called_once()
+    assert mocked_workflow_cls.call_args.kwargs["telemetry"] is expected
 
 
-@pytest.mark.no_xdist
-def test_cli_telemetry_invalid_env_var_disables_safely(
+def test_cli_telemetry_invalid_env_var_raises_click_error(
     monkeypatch: pytest.MonkeyPatch,
-    mocker: pytest_mock.MockerFixture,
-    caplog: pytest.LogCaptureFixture,
     tmp_path: Path,
 ):
     monkeypatch.setenv(TELEMETRY_ENV_VAR, "garbage")
-    mocker.patch("nipoppy.workflows.dataset_status.StatusWorkflow.run")
 
-    _assert_command_success(["status", "--study", str(tmp_path)])
+    result = runner.invoke(cli, ["status", "--study", str(tmp_path)])
 
-    assert os.environ[TELEMETRY_ENV_VAR] == "0"
-    assert f"Invalid value 'garbage' for {TELEMETRY_ENV_VAR}" in caplog.text
+    assert result.exit_code == 2
+    assert "not a valid boolean" in result.output
 
 
 def test_cli_telemetry_flag_overrides_dotenv(
@@ -543,11 +549,14 @@ def test_cli_telemetry_flag_overrides_dotenv(
 
     monkeypatch.setenv("HOME", str(dpath_home))
     monkeypatch.delenv(TELEMETRY_ENV_VAR, raising=False)
-    mocker.patch("nipoppy.workflows.dataset_status.StatusWorkflow.run")
+    mocked_workflow_cls = mocker.patch(
+        "nipoppy.workflows.dataset_status.StatusWorkflow"
+    )
 
     _assert_command_success(["status", "--study", str(dpath_study), "--no-telemetry"])
 
-    assert os.environ[TELEMETRY_ENV_VAR] == "0"
+    mocked_workflow_cls.assert_called_once()
+    assert mocked_workflow_cls.call_args.kwargs["telemetry"] is False
 
 
 @pytest.mark.parametrize("command", list_cli_commands(cli))

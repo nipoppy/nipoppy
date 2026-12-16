@@ -12,14 +12,20 @@ from functools import cached_property
 from pathlib import Path
 from typing import Protocol
 
+from dotenv import set_key
 from pydantic_core import ValidationError
 
 from nipoppy.base import Base
+from nipoppy.console import CONSOLE_STDOUT
 from nipoppy.env import (
     BUG_REPORT_URL,
     DISCORD_URL,
     EXT_LOG,
+    FPATH_STUDY_DOTENV,
+    FPATH_USER_DOTENV,
     PROGRAM_NAME,
+    TELEMETRY_ENV_VAR,
+    TELEMETRY_PROMPT_TIMEOUT_SECONDS,
     StrOrPathLike,
 )
 from nipoppy.exceptions import FileOperationError, NipoppyError, ReturnCode
@@ -35,11 +41,11 @@ from nipoppy.tabular.processing_status import ProcessingStatusTable
 from nipoppy.utils.utils import (
     add_path_timestamp,
     is_nipoppy_project,
+    process_template_str,
 )
 from nipoppy.workflows.services.telemetry import (
     _TelemetryHandler,
     get_telemetry_handler,
-    get_telemetry_preference,
 )
 from nipoppy.zenodo_api import ZenodoAPIError
 
@@ -171,10 +177,44 @@ def _run_command(
     return run_output
 
 
+def _prompt_for_telemetry_preference(
+    timeout: float = TELEMETRY_PROMPT_TIMEOUT_SECONDS,
+) -> bool | None:
+    """Ask whether to enable telemetry for the current dataset.
+
+    Parameters
+    ----------
+    timeout : float, optional
+        Seconds to wait for an interactive response before skipping, by default
+        ``TELEMETRY_PROMPT_TIMEOUT_SECONDS``.
+
+    Returns
+    -------
+    bool | None
+        True for yes, False for no/Enter, or None if non-interactive or timed out.
+    """
+    return CONSOLE_STDOUT.confirm_with_timeout(
+        f"Enable telemetry for this dataset? (No after {timeout:g}s)",
+        timeout=timeout,
+        default=False,
+        preamble=(
+            f"{PROGRAM_NAME} can send anonymous usage statistics (command name, "
+            "success/failure, version, and country looked up from your IP address) "
+            "to help guide development."
+        ),
+    )
+
+
 class BaseWorkflow(Base, ABC):
     """Base workflow class with logging/subprocess/filesystem utilities."""
 
-    def __init__(self, name: str, verbose: bool = False, dry_run: bool = False):
+    def __init__(
+        self,
+        name: str,
+        verbose: bool = False,
+        dry_run: bool = False,
+        telemetry: bool | None = None,
+    ):
         """Initialize the workflow instance.
 
         Parameters
@@ -185,10 +225,14 @@ class BaseWorkflow(Base, ABC):
             If True, set the logger to DEBUG level, by default False
         dry_run : bool, optional
             If True, print commands without executing them, by default False
+        telemetry : bool | None, optional
+            Whether to enable telemetry for this run. If None,
+            dataset workflows may prompt interactively, by default None
         """
         self.name = name
         self.dry_run = dry_run
         self.verbose = verbose
+        self.telemetry = telemetry
 
         # for the CLI
         self.return_code = None
@@ -203,7 +247,7 @@ class BaseWorkflow(Base, ABC):
         logger.debug(self)
         if self.dry_run:
             logger.info("Doing a dry run")
-        elif get_telemetry_preference():
+        elif self.telemetry:
             self._telemetry = get_telemetry_handler()
         logger.debug(f"Telemetry enabled: {self._telemetry is not None}")
 
@@ -273,6 +317,7 @@ class BaseDatasetWorkflow(BaseWorkflow, ABC):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
         _skip_logfile: bool = False,
         _validate_layout: bool = True,
     ):
@@ -290,18 +335,23 @@ class BaseDatasetWorkflow(BaseWorkflow, ABC):
             If True, set the logger to DEBUG level, by default False
         dry_run : bool, optional
             If True, print commands without executing them, by default False
+        telemetry : bool | None, optional
+            Whether to enable telemetry for this run.
         _skip_logfile : bool, optional
             If True, do not write log to file, by default False
         _validate_layout : bool, optional
             If True, validate the layout during setup, by default True
         """
-        super().__init__(name=name, verbose=verbose, dry_run=dry_run)
+        super().__init__(
+            name=name, verbose=verbose, dry_run=dry_run, telemetry=telemetry
+        )
 
         # `.nipoppy` is not created by default in version 0.3.4 and below
         self.dpath_root = is_nipoppy_project(dpath_root) or Path(dpath_root)
         self.fpath_layout = fpath_layout
         self._skip_logfile = _skip_logfile
         self._validate_layout = _validate_layout
+        self._telemetry_choice: bool | None = None
 
         self.study = Study(
             DatasetLayout(
@@ -335,7 +385,31 @@ class BaseDatasetWorkflow(BaseWorkflow, ABC):
         if not self._skip_logfile:
             logger.add_file_handler(self.generate_fpath_log())
 
+        self._telemetry_choice = None
+        if not self.dry_run and self.telemetry is None:
+            choice = _prompt_for_telemetry_preference()
+            if choice is not None:
+                self._telemetry_choice = choice
+                self.telemetry = choice
+                if self._validate_layout:
+                    self._save_telemetry_preference()
+
         super().run_setup()
+
+    def _save_telemetry_preference(self) -> None:
+        """Persist the telemetry preference to the study's .env file."""
+        fpath_dotenv = Path(
+            process_template_str(FPATH_STUDY_DOTENV, dpath_root=self.dpath_root)
+        )
+        value = str(int(self._telemetry_choice))
+        set_key(fpath_dotenv, TELEMETRY_ENV_VAR, value, quote_mode="never")
+        dpath_user_dotenv = Path(FPATH_USER_DOTENV).parent
+        logger.info(
+            f"Telemetry preference saved to {fpath_dotenv}. "
+            "To apply it to all your datasets, run:\n"
+            f"    mkdir -p {dpath_user_dotenv} && "
+            f"echo '{TELEMETRY_ENV_VAR}={value}' >> {FPATH_USER_DOTENV}"
+        )
 
     @cached_property
     def curation_status_table(self) -> CurationStatusTable:

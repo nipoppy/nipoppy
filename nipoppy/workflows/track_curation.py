@@ -19,6 +19,7 @@ class TrackCurationWorkflow(BaseDatasetWorkflow):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
         regenerate: bool | None = None,  # deprecated
     ):
         """Initialize the workflow."""
@@ -28,6 +29,7 @@ class TrackCurationWorkflow(BaseDatasetWorkflow):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
         self.regenerate = regenerate  # not used but needed for __repr__ to work
 

@@ -44,6 +44,7 @@ class DicomReorgWorkflow(BaseDatasetWorkflow):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
     ):
         """Initialize the DICOM reorganization workflow."""
         super().__init__(
@@ -52,6 +53,7 @@ class DicomReorgWorkflow(BaseDatasetWorkflow):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
         self.copy_files = copy_files
         self.check_dicoms = check_dicoms

@@ -42,6 +42,7 @@ class HPCRunner:
         keep_workdir: bool = False,
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
+        telemetry: bool | None = None,
     ):
         if preamble is None:
             preamble = []
@@ -62,6 +63,7 @@ class HPCRunner:
         self.keep_workdir = keep_workdir
         self.fpath_layout = fpath_layout
         self.verbose = verbose
+        self.telemetry = telemetry
 
     @cached_property
     def _queue_adapter(self) -> QueueAdapter:
@@ -127,6 +129,10 @@ class HPCRunner:
             command.append("--keep-workdir")
         if self.verbose:
             command.append("--verbose")
+        if self.telemetry is True:
+            command.append("--telemetry")
+        elif self.telemetry is False:
+            command.append("--no-telemetry")
 
         extra_options = extra_options or {}
         for option, value in extra_options.items():

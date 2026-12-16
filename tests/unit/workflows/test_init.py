@@ -645,13 +645,12 @@ def test_manifest_from_bids_dataset_no_sessions(
 def test_run_saves_telemetry_choice(
     workflow: InitWorkflow,
     answer: bool,
-    monkeypatch: pytest.MonkeyPatch,
     mocker: pytest_mock.MockerFixture,
     caplog: pytest.LogCaptureFixture,
 ):
-    monkeypatch.delenv(TELEMETRY_ENV_VAR)
+    workflow.telemetry = None
     mocker.patch(
-        "nipoppy.workflows.dataset_init.prompt_for_telemetry_preference",
+        "nipoppy.workflows.base._prompt_for_telemetry_preference",
         return_value=answer,
     )
     mocked_get_handler = mocker.patch("nipoppy.workflows.base.get_telemetry_handler")
@@ -662,31 +661,27 @@ def test_run_saves_telemetry_choice(
     line = f"{TELEMETRY_ENV_VAR}={int(answer)}"
     assert (workflow.dpath_root / ".env").read_text() == f"{line}\n"
     assert not (Path.home() / ".nipoppy" / ".env").exists()
-    assert os.environ[TELEMETRY_ENV_VAR] == str(int(answer))
+    assert workflow.telemetry is answer
     assert mocked_get_handler.called is answer
     assert f"mkdir -p ~/.nipoppy && echo '{line}' >> ~/.nipoppy/.env" in caplog.text
 
 
 @pytest.mark.parametrize(
-    "dry_run,preference",
-    [(False, "1"), (False, "0"), (True, None)],
+    "dry_run,telemetry",
+    [(False, True), (False, False), (True, None)],
 )
 def test_run_does_not_ask_for_telemetry(
     workflow: InitWorkflow,
     dry_run: bool,
-    preference: str | None,
-    monkeypatch: pytest.MonkeyPatch,
+    telemetry: bool | None,
     mocker: pytest_mock.MockerFixture,
 ):
-    if preference is None:
-        monkeypatch.delenv(TELEMETRY_ENV_VAR)
-    else:
-        monkeypatch.setenv(TELEMETRY_ENV_VAR, preference)
+    workflow.dry_run = dry_run
+    workflow.telemetry = telemetry
     mocked_prompt = mocker.patch(
-        "nipoppy.workflows.dataset_init.prompt_for_telemetry_preference"
+        "nipoppy.workflows.base._prompt_for_telemetry_preference"
     )
     mocker.patch("nipoppy.workflows.base.get_telemetry_handler")
-    workflow.dry_run = dry_run
 
     workflow.run()
 
@@ -696,12 +691,11 @@ def test_run_does_not_ask_for_telemetry(
 
 def test_run_no_response_does_not_write_dotenv(
     workflow: InitWorkflow,
-    monkeypatch: pytest.MonkeyPatch,
     mocker: pytest_mock.MockerFixture,
 ):
-    monkeypatch.delenv(TELEMETRY_ENV_VAR)
+    workflow.telemetry = None
     mocker.patch(
-        "nipoppy.workflows.dataset_init.prompt_for_telemetry_preference",
+        "nipoppy.workflows.base._prompt_for_telemetry_preference",
         return_value=None,
     )
     mocked_get_handler = mocker.patch("nipoppy.workflows.base.get_telemetry_handler")
@@ -715,14 +709,13 @@ def test_run_no_response_does_not_write_dotenv(
 
 def test_run_invalid_study_root_does_not_prompt_for_telemetry(
     workflow: InitWorkflow,
-    monkeypatch: pytest.MonkeyPatch,
     mocker: pytest_mock.MockerFixture,
 ):
     workflow.dpath_root.mkdir(parents=True)
     (workflow.dpath_root / "existing_file").touch()
-    monkeypatch.delenv(TELEMETRY_ENV_VAR)
+    workflow.telemetry = None
     mocked_prompt = mocker.patch(
-        "nipoppy.workflows.dataset_init.prompt_for_telemetry_preference"
+        "nipoppy.workflows.base._prompt_for_telemetry_preference"
     )
 
     with pytest.raises(FileOperationError, match="Study root directory is non-empty"):
@@ -733,16 +726,15 @@ def test_run_invalid_study_root_does_not_prompt_for_telemetry(
 
 def test_run_force_preserves_existing_dotenv_keys(
     workflow: InitWorkflow,
-    monkeypatch: pytest.MonkeyPatch,
     mocker: pytest_mock.MockerFixture,
 ):
     workflow.dpath_root.mkdir(parents=True)
     fpath_dotenv = workflow.dpath_root / ".env"
     fpath_dotenv.write_text("OTHER_VAR=hello")
     workflow.force = True
-    monkeypatch.delenv(TELEMETRY_ENV_VAR)
+    workflow.telemetry = None
     mocker.patch(
-        "nipoppy.workflows.dataset_init.prompt_for_telemetry_preference",
+        "nipoppy.workflows.base._prompt_for_telemetry_preference",
         return_value=True,
     )
     mocker.patch("nipoppy.workflows.base.get_telemetry_handler")

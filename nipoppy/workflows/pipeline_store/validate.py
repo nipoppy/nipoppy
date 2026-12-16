@@ -19,11 +19,13 @@ class PipelineValidateWorkflow(BaseWorkflow):
         dpath_pipeline: StrOrPathLike,
         verbose=False,
         dry_run=False,
+        telemetry: bool | None = None,
     ):
         super().__init__(
             name="pipeline_validate",
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
         self.dpath_pipeline = Path(dpath_pipeline)
 

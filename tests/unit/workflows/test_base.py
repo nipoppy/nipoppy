@@ -10,6 +10,7 @@ import pytest_mock
 from nipoppy.env import BUG_REPORT_URL, DISCORD_URL, TELEMETRY_ENV_VAR
 from nipoppy.exceptions import NipoppyError, ReturnCode
 from nipoppy.workflows.base import (
+    BaseDatasetWorkflow,
     BaseWorkflow,
     LogPrefix,
     _log_command,
@@ -311,21 +312,24 @@ def test_run_command_quiet(caplog: pytest.LogCaptureFixture):
 
 @pytest.mark.no_xdist
 @pytest.mark.parametrize(
-    "preference,expect_telemetry",
-    [("1", True), ("0", False), (None, False)],
+    "telemetry,dry_run,expect_telemetry",
+    [
+        (True, False, True),
+        (False, False, False),
+        (None, False, False),
+        (True, True, False),
+    ],
 )
 def test_run_setup_respects_telemetry_preference(
     workflow: BaseWorkflow,
-    monkeypatch: pytest.MonkeyPatch,
     mocker: pytest_mock.MockerFixture,
     caplog: pytest.LogCaptureFixture,
-    preference: str | None,
+    telemetry: bool | None,
+    dry_run: bool,
     expect_telemetry: bool,
 ):
-    if preference is None:
-        monkeypatch.delenv(TELEMETRY_ENV_VAR)
-    else:
-        monkeypatch.setenv(TELEMETRY_ENV_VAR, preference)
+    workflow.telemetry = telemetry
+    workflow.dry_run = dry_run
     mocked_get_handler = mocker.patch(
         "nipoppy.workflows.base.get_telemetry_handler", return_value="handler"
     )
@@ -335,3 +339,101 @@ def test_run_setup_respects_telemetry_preference(
     assert mocked_get_handler.called is expect_telemetry
     assert (workflow._telemetry is not None) is expect_telemetry
     assert f"Telemetry enabled: {expect_telemetry}" in caplog.text
+
+
+class _DummyDatasetWorkflow(BaseDatasetWorkflow):
+    def run_main(self):
+        pass
+
+
+@pytest.mark.no_xdist
+@pytest.mark.parametrize("answer", [True, False])
+def test_dataset_workflow_prompts_and_saves_dotenv_when_missing(
+    tmp_path: Path,
+    answer: bool,
+    mocker: pytest_mock.MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Existing dataset with missing/deleted .env re-prompts and recreates .env."""
+    dpath_root = tmp_path / "study"
+    dpath_root.mkdir()
+    workflow = _DummyDatasetWorkflow(
+        dpath_root=dpath_root,
+        name="dummy_dataset",
+        telemetry=None,
+        _skip_logfile=True,
+        _validate_layout=True,
+    )
+    mocker.patch.object(workflow.study.layout, "validate")
+    mocker.patch(
+        "nipoppy.workflows.base._prompt_for_telemetry_preference",
+        return_value=answer,
+    )
+    mocked_get_handler = mocker.patch(
+        "nipoppy.workflows.base.get_telemetry_handler", return_value="handler"
+    )
+
+    workflow.run_setup()
+
+    line = f"{TELEMETRY_ENV_VAR}={int(answer)}"
+    assert (dpath_root / ".env").read_text() == f"{line}\n"
+    assert workflow.telemetry is answer
+    assert mocked_get_handler.called is answer
+    assert f"mkdir -p ~/.nipoppy && echo '{line}' >> ~/.nipoppy/.env" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "dry_run,telemetry", [(False, True), (False, False), (True, None)]
+)
+def test_dataset_workflow_does_not_prompt_when_configured_or_dry_run(
+    tmp_path: Path,
+    dry_run: bool,
+    telemetry: bool | None,
+    mocker: pytest_mock.MockerFixture,
+):
+    dpath_root = tmp_path / "study"
+    dpath_root.mkdir()
+    workflow = _DummyDatasetWorkflow(
+        dpath_root=dpath_root,
+        name="dummy_dataset",
+        dry_run=dry_run,
+        telemetry=telemetry,
+        _skip_logfile=True,
+        _validate_layout=True,
+    )
+    mocker.patch.object(workflow.study.layout, "validate")
+    mocked_prompt = mocker.patch(
+        "nipoppy.workflows.base._prompt_for_telemetry_preference"
+    )
+    mocker.patch("nipoppy.workflows.base.get_telemetry_handler", return_value="handler")
+
+    workflow.run_setup()
+
+    mocked_prompt.assert_not_called()
+    assert not (dpath_root / ".env").exists()
+
+
+def test_dataset_workflow_no_response_does_not_write_dotenv(
+    tmp_path: Path,
+    mocker: pytest_mock.MockerFixture,
+):
+    dpath_root = tmp_path / "study"
+    dpath_root.mkdir()
+    workflow = _DummyDatasetWorkflow(
+        dpath_root=dpath_root,
+        name="dummy_dataset",
+        telemetry=None,
+        _skip_logfile=True,
+        _validate_layout=True,
+    )
+    mocker.patch.object(workflow.study.layout, "validate")
+    mocker.patch(
+        "nipoppy.workflows.base._prompt_for_telemetry_preference",
+        return_value=None,
+    )
+    mocked_get_handler = mocker.patch("nipoppy.workflows.base.get_telemetry_handler")
+
+    workflow.run_setup()
+
+    assert not (dpath_root / ".env").exists()
+    mocked_get_handler.assert_not_called()

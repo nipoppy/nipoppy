@@ -36,6 +36,7 @@ class ExtractionRunner(Runner):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
     ):
         super().__init__(
             dpath_root=dpath_root,
@@ -54,6 +55,7 @@ class ExtractionRunner(Runner):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
 
     @cached_property

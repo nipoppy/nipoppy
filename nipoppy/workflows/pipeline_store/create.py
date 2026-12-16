@@ -29,11 +29,13 @@ class PipelineCreateWorkflow(BaseWorkflow):
         source_descriptor: Path | None = None,
         verbose=False,
         dry_run=False,
+        telemetry: bool | None = None,
     ):
         super().__init__(
             name="pipeline_create",
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
         self.pipeline_dir = pipeline_dir
         self.type_ = type_

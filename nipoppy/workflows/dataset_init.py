@@ -1,10 +1,8 @@
 """Workflow for init command."""
 
-import os
 import warnings
 from pathlib import Path
 
-from dotenv import set_key
 from pydantic import ValidationError
 
 from nipoppy.config.main import Config
@@ -12,12 +10,9 @@ from nipoppy.env import (
     BIDS_SESSION_PREFIX,
     BIDS_SUBJECT_PREFIX,
     FAKE_SESSION_ID,
-    FPATH_STUDY_DOTENV,
     FPATH_USER_CONFIG,
-    FPATH_USER_DOTENV,
     NIPOPPY_DIR_NAME,
     PROGRAM_VERSION,
-    TELEMETRY_ENV_VAR,
     PipelineTypeEnum,
     StrOrPathLike,
 )
@@ -36,13 +31,8 @@ from nipoppy.utils.utils import (
     FPATH_SAMPLE_BIDSIGNORE,
     FPATH_SAMPLE_CONFIG,
     FPATH_SAMPLE_MANIFEST,
-    process_template_str,
 )
 from nipoppy.workflows.base import BaseDatasetWorkflow
-from nipoppy.workflows.services.telemetry import (
-    get_telemetry_preference,
-    prompt_for_telemetry_preference,
-)
 
 logger = get_logger()
 
@@ -61,6 +51,7 @@ class InitWorkflow(BaseDatasetWorkflow):
         default_config: bool = False,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
     ):
         """Initialize the workflow."""
         super().__init__(
@@ -69,6 +60,7 @@ class InitWorkflow(BaseDatasetWorkflow):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
             _skip_logfile=True,
             _validate_layout=False,
         )
@@ -78,20 +70,14 @@ class InitWorkflow(BaseDatasetWorkflow):
         self.force = force
         self.container_store = container_store
         self.default_config = default_config
-        self._telemetry_choice: bool | None = None
         self._study_root_validated = False
 
     def run_setup(self):
-        """Ask for a telemetry preference if none is recorded."""
-        self._telemetry_choice = None
+        """Validate the study root before prompting for telemetry preference."""
         self._study_root_validated = False
-        if not self.dry_run and get_telemetry_preference() is None:
+        if not self.dry_run and self.telemetry is None:
             self._validate_study_root()
             self._study_root_validated = True
-            choice = prompt_for_telemetry_preference()
-            if choice is not None:
-                self._telemetry_choice = choice
-                os.environ[TELEMETRY_ENV_VAR] = str(int(choice))
         super().run_setup()
 
     def run_main(self):
@@ -184,21 +170,6 @@ class InitWorkflow(BaseDatasetWorkflow):
             self._save_telemetry_preference()
 
         logger.success(f"Successfully initialized a dataset at {self.dpath_root}!")
-
-    def _save_telemetry_preference(self) -> None:
-        """Persist the telemetry preference to the study's .env file."""
-        fpath_dotenv = Path(
-            process_template_str(FPATH_STUDY_DOTENV, dpath_root=self.dpath_root)
-        )
-        value = str(int(self._telemetry_choice))
-        set_key(fpath_dotenv, TELEMETRY_ENV_VAR, value, quote_mode="never")
-        dpath_user_dotenv = Path(FPATH_USER_DOTENV).parent
-        logger.info(
-            f"Telemetry preference saved to {fpath_dotenv}. "
-            "To apply it to all your datasets, run:\n"
-            f"    mkdir -p {dpath_user_dotenv} && "
-            f"echo '{TELEMETRY_ENV_VAR}={value}' >> {FPATH_USER_DOTENV}"
-        )
 
     def _validate_study_root(self) -> None:
         if not self.dpath_root.exists():

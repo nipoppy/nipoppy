@@ -71,6 +71,7 @@ class Runner(BasePipelineWorkflow, ABC):
             keep_workdir=self.keep_workdir,
             fpath_layout=self.fpath_layout,
             verbose=self.verbose,
+            telemetry=self.telemetry,
         )
 
     @cached_property

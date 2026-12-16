@@ -30,6 +30,7 @@ class PipelineUploadWorkflow(BaseWorkflow):
         community: bool = False,
         verbose=False,
         dry_run=False,
+        telemetry: bool | None = None,
     ):
         self.dpath_pipeline = dpath_pipeline
         self.zenodo_api = zenodo_api or ZenodoAPI()
@@ -43,6 +44,7 @@ class PipelineUploadWorkflow(BaseWorkflow):
             name="pipeline_upload",
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
 
     def _get_pipeline_metadata(

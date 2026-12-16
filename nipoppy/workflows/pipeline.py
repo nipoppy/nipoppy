@@ -157,6 +157,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run=False,
+        telemetry: bool | None = None,
         _skip_logfile: bool = False,
         _show_progress: bool = False,
     ):
@@ -188,6 +189,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
             _skip_logfile=_skip_logfile,
         )
 

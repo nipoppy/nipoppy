@@ -40,6 +40,7 @@ class PipelineInstallWorkflow(BaseDatasetWorkflow):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
         skip_container: bool = False,
     ):
         """Initialize the workflow."""
@@ -54,6 +55,7 @@ class PipelineInstallWorkflow(BaseDatasetWorkflow):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
         self.source = source
         self.zenodo_api = zenodo_api or ZenodoAPI()

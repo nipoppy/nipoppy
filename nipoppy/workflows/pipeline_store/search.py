@@ -47,6 +47,7 @@ class PipelineSearchWorkflow(BaseWorkflow):
         size: int = 10,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
         pipeline_type: PipelineTypeEnum | None = None,
     ):
         """Initialize the workflow."""
@@ -54,6 +55,7 @@ class PipelineSearchWorkflow(BaseWorkflow):
             name="pipeline_search",
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
         self.zenodo_api = zenodo_api or ZenodoAPI()
         self.zenodo_api.logger = logger  # use nipoppy logger configuration
