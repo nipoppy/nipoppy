@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import pytest_mock
 
-from nipoppy.env import BUG_REPORT_URL, DISCORD_URL, TELEMETRY_ENV_VAR
+from nipoppy.constants import BUG_REPORT_URL, DISCORD_URL, TELEMETRY_ENV_VAR
 from nipoppy.exceptions import NipoppyError, ReturnCode
 from nipoppy.workflows.base import (
     BaseDatasetWorkflow,

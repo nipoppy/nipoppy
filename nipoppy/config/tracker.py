@@ -19,7 +19,7 @@ from nipoppy.config.schema import (
     ensure_schema_support,
     get_current_schema_version,
 )
-from nipoppy.env import ConfigType
+from nipoppy.constants import ConfigType
 from nipoppy.exceptions import ConfigError
 
 

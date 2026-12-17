@@ -6,7 +6,7 @@ from pathlib import Path
 
 from packaging.version import InvalidVersion, Version
 
-from nipoppy.env import SCHEMA_VERSION_INFO, ConfigType
+from nipoppy.constants import SCHEMA_VERSION_INFO, ConfigType
 from nipoppy.exceptions import ConfigError
 from nipoppy.logger import get_logger
 from nipoppy.utils.utils import load_json

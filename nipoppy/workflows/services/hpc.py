@@ -12,7 +12,7 @@ from jinja2 import Environment, meta
 from pysqa import QueueAdapter
 
 from nipoppy.config.hpc import HpcConfig
-from nipoppy.env import PROGRAM_NAME, StrOrPathLike
+from nipoppy.constants import PROGRAM_NAME, StrOrPathLike
 from nipoppy.exceptions import LayoutError, WorkflowError
 from nipoppy.logger import get_logger
 from nipoppy.utils import fileops

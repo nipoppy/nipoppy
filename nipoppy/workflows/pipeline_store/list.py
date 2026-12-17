@@ -1,6 +1,6 @@
 """Workflow for pipeline list command."""
 
-from nipoppy.env import PROGRAM_NAME, PipelineTypeEnum
+from nipoppy.constants import PROGRAM_NAME, PipelineTypeEnum
 from nipoppy.logger import emphasize, get_logger
 from nipoppy.workflows.base import BaseDatasetWorkflow
 

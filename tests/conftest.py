@@ -16,7 +16,7 @@ from fids.fids import create_fake_bids_dataset
 
 from nipoppy.config.main import Config
 from nipoppy.config.schema import get_current_schema_version
-from nipoppy.env import (
+from nipoppy.constants import (
     NIPOPPY_DIR_NAME,
     TELEMETRY_ENV_VAR,
     ConfigType,

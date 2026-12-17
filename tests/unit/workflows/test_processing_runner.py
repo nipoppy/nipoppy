@@ -9,7 +9,7 @@ import pytest_mock
 from bids import BIDSLayout
 
 from nipoppy.config.tracker import TrackerConfig
-from nipoppy.env import BIDS_PATH_INJECTION_PREFIX
+from nipoppy.constants import BIDS_PATH_INJECTION_PREFIX
 from nipoppy.exceptions import (
     ConfigError,
     FileOperationError,

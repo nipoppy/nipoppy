@@ -17,7 +17,7 @@ from pydantic_core import ValidationError
 
 from nipoppy.base import Base
 from nipoppy.console import CONSOLE_STDOUT
-from nipoppy.env import (
+from nipoppy.constants import (
     BUG_REPORT_URL,
     DISCORD_URL,
     EXT_LOG,
@@ -325,11 +325,11 @@ class BaseDatasetWorkflow(BaseWorkflow, ABC):
 
         Parameters
         ----------
-        dpath_root : nipoppy.env.StrOrPathLike
+        dpath_root : nipoppy.constants.StrOrPathLike
             Path the the root directory of the dataset.
         name : str
             Name of the workflow, used for logging.
-        fpath_layout : nipoppy.env.StrOrPathLike, optional
+        fpath_layout : nipoppy.constants.StrOrPathLike, optional
             Path to a custom layout file, by default None
         verbose : bool, optional
             If True, set the logger to DEBUG level, by default False

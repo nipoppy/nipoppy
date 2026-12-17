@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import rich.logging
 
-from nipoppy.env import PROGRAM_NAME
+from nipoppy.constants import PROGRAM_NAME
 from nipoppy.logger import LogColor, emphasize
 
 

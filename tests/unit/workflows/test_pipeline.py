@@ -22,14 +22,14 @@ from nipoppy.config.pipeline import (
 from nipoppy.config.pipeline_step import AnalysisLevelType, ProcPipelineStepConfig
 from nipoppy.config.schema import get_current_schema_version
 from nipoppy.config.tracker import TrackerConfig
-from nipoppy.container import ApptainerHandler
-from nipoppy.env import (
+from nipoppy.constants import (
     BIDS_SESSION_PREFIX,
     DEFAULT_PIPELINE_STEP_NAME,
     FAKE_SESSION_ID,
     ConfigType,
     ContainerCommandEnum,
 )
+from nipoppy.container import ApptainerHandler
 from nipoppy.exceptions import (
     ConfigError,
     FileOperationError,

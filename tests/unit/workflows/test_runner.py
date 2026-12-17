@@ -8,13 +8,13 @@ import pytest
 import pytest_mock
 
 from nipoppy.config.hpc import HpcConfig
+from nipoppy.constants import ContainerCommandEnum
 from nipoppy.container import (
     ApptainerHandler,
     ContainerHandler,
     DockerHandler,
     SingularityHandler,
 )
-from nipoppy.env import ContainerCommandEnum
 from nipoppy.exceptions import ConfigError
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import get_pipeline_tag

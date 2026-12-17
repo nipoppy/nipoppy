@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from nipoppy.env import FAKE_SESSION_ID, StrOrPathLike
+from nipoppy.constants import FAKE_SESSION_ID, StrOrPathLike
 from nipoppy.exceptions import TabularError
 from nipoppy.tabular.curation_status import (
     CurationStatusTable,

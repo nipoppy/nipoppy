@@ -1,11 +1,11 @@
-"""Tests for nipoppy.env module."""
+"""Tests for nipoppy.constants module."""
 
 import importlib
 import sys
 
 import pytest
 
-import nipoppy.env
+import nipoppy.constants
 
 
 def test_version_unknown(monkeypatch: pytest.MonkeyPatch):
@@ -13,16 +13,16 @@ def test_version_unknown(monkeypatch: pytest.MonkeyPatch):
     # raise ImportError
     monkeypatch.setitem(sys.modules, "nipoppy._version", None)
 
-    importlib.reload(nipoppy.env)
+    importlib.reload(nipoppy.constants)
 
     try:
-        assert nipoppy.env.PROGRAM_VERSION == "unknown"
+        assert nipoppy.constants.PROGRAM_VERSION == "unknown"
     finally:
         # restore the original module
         monkeypatch.undo()
-        importlib.reload(nipoppy.env)
+        importlib.reload(nipoppy.constants)
 
 
 def test_version_known():
     """Test that PROGRAM_VERSION is set correctly."""
-    assert nipoppy.env.PROGRAM_VERSION != "unknown"
+    assert nipoppy.constants.PROGRAM_VERSION != "unknown"

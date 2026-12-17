@@ -11,7 +11,7 @@ from nipoppy.config.pipeline import (
     ProcessingPipelineConfig,
 )
 from nipoppy.config.pipeline_step import ExtractionPipelineStepConfig
-from nipoppy.env import PipelineTypeEnum, StrOrPathLike
+from nipoppy.constants import PipelineTypeEnum, StrOrPathLike
 from nipoppy.workflows.runner import Runner
 
 

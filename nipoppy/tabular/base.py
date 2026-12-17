@@ -14,7 +14,7 @@ import pandas as pd
 from pydantic import BaseModel, ValidationError, model_validator
 from typing_extensions import Self
 
-from nipoppy.env import StrOrPathLike
+from nipoppy.constants import StrOrPathLike
 from nipoppy.exceptions import TabularError
 from nipoppy.logger import get_logger
 from nipoppy.utils.utils import save_df_with_backup

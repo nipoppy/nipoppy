@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from nipoppy.env import StrOrPathLike
+from nipoppy.constants import StrOrPathLike
 from nipoppy.layout import DatasetLayout
 from nipoppy.study import Study
 from nipoppy.tabular.manifest import Manifest

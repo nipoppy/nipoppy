@@ -9,7 +9,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from nipoppy.env import FPATH_USER_CONFIG, PROGRAM_VERSION, PipelineTypeEnum
+from nipoppy.constants import FPATH_USER_CONFIG, PROGRAM_VERSION, PipelineTypeEnum
 from nipoppy.layout import DEFAULT_LAYOUT_INFO  # for substitutions
 from nipoppy.zenodo_api import ZenodoAPI
 
@@ -199,7 +199,7 @@ nitpick_ignore = [
     ("py:class", "argparse._SubParsersAction"),
     ("py:class", "argparse._ActionsContainer"),
     ("py:class", "StrOrPathLike"),
-    ("py:class", "nipoppy.env.StrOrPathLike"),
+    ("py:class", "nipoppy.constants.StrOrPathLike"),
     ("py:class", "typing_extensions.Self"),
     ("py:class", "httpx.Client"),
     ("py:class", "_TelemetryHandler"),

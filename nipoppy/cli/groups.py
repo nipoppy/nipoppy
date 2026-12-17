@@ -7,7 +7,7 @@ import rich_click as click
 from dotenv import load_dotenv
 
 from nipoppy.cli.options import study_option
-from nipoppy.env import DEFAULT_DOTENV_PATHS
+from nipoppy.constants import DEFAULT_DOTENV_PATHS
 from nipoppy.logger import get_logger
 from nipoppy.utils.utils import is_nipoppy_project, process_template_str
 

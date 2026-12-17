@@ -12,7 +12,7 @@ import pytest
 import pytest_mock
 from fids import fids
 
-from nipoppy.env import FAKE_SESSION_ID, PROGRAM_VERSION, TELEMETRY_ENV_VAR
+from nipoppy.constants import FAKE_SESSION_ID, PROGRAM_VERSION, TELEMETRY_ENV_VAR
 from nipoppy.exceptions import FileOperationError, WorkflowError
 from nipoppy.tabular.manifest import Manifest
 from nipoppy.utils import fileops

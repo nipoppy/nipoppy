@@ -7,7 +7,7 @@ from rich import box
 from rich.table import Table
 
 from nipoppy.console import CONSOLE_STDOUT
-from nipoppy.env import StrOrPathLike
+from nipoppy.constants import StrOrPathLike
 from nipoppy.layout import DEFAULT_LAYOUT_INFO
 from nipoppy.logger import get_logger
 from nipoppy.tabular.processing_status import STATUS_SUCCESS

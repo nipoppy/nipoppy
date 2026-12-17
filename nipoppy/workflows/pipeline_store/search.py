@@ -5,7 +5,7 @@ from rich import box
 from rich.table import Table
 
 from nipoppy.console import _INDENT, CONSOLE_STDOUT
-from nipoppy.env import ZENODO_COMMUNITY_ID, PipelineTypeEnum
+from nipoppy.constants import ZENODO_COMMUNITY_ID, PipelineTypeEnum
 from nipoppy.logger import get_logger
 from nipoppy.utils.html import strip_html_tags
 from nipoppy.workflows.base import BaseWorkflow

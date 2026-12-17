@@ -6,7 +6,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from nipoppy.config.main import Config
-from nipoppy.env import (
+from nipoppy.constants import (
     BIDS_SESSION_PREFIX,
     BIDS_SUBJECT_PREFIX,
     FAKE_SESSION_ID,

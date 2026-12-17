@@ -5,7 +5,7 @@ from pathlib import Path
 
 import boutiques
 
-from nipoppy.env import PROGRAM_VERSION, PipelineTypeEnum
+from nipoppy.constants import PROGRAM_VERSION, PipelineTypeEnum
 from nipoppy.exceptions import FileOperationError, WorkflowError
 from nipoppy.layout import DatasetLayout
 from nipoppy.logger import get_logger

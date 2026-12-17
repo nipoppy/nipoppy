@@ -7,7 +7,7 @@ from pathlib import Path
 
 from nipoppy.config.pipeline import BIDSificationPipelineConfig
 from nipoppy.config.pipeline_step import BidsPipelineStepConfig
-from nipoppy.env import PipelineTypeEnum, StrOrPathLike
+from nipoppy.constants import PipelineTypeEnum, StrOrPathLike
 from nipoppy.exceptions import WorkflowError
 from nipoppy.workflows.runner import Runner
 

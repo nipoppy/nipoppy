@@ -22,7 +22,7 @@ from opentelemetry.sdk.metrics.export import (
 )
 from opentelemetry.sdk.resources import SERVICE_NAME, SERVICE_VERSION, Resource
 
-from nipoppy.env import (
+from nipoppy.constants import (
     PROGRAM_NAME,
     PROGRAM_VERSION,
     TELEMETRY_ENDPOINT,
@@ -78,14 +78,14 @@ class _TelemetryHandler:
         Parameters
         ----------
         service_name : str
-            Service name for metrics (default: `nipoppy.env.PROGRAM_NAME`).
+            Service name for metrics (default: `nipoppy.constants.PROGRAM_NAME`).
         service_version : str
-            Version tag (default: `nipoppy.env.PROGRAM_VERSION`).
+            Version tag (default: `nipoppy.constants.PROGRAM_VERSION`).
         otlp_endpoint : str
-            Collector endpoint (default: `nipoppy.env.TELEMETRY_ENDPOINT`).
+            Collector endpoint (default: `nipoppy.constants.TELEMETRY_ENDPOINT`).
         export_interval_millis : int
             Export frequency in milliseconds, capped at
-            `nipoppy.env.TELEMETRY_MAX_EXPORT_INTERVAL_MILLIS`
+            `nipoppy.constants.TELEMETRY_MAX_EXPORT_INTERVAL_MILLIS`
             (default: `TELEMETRY_MAX_EXPORT_INTERVAL_MILLIS`).
         metric_reader : opentelemetry MetricReader, optional
             Pre-built reader to use instead of the default OTLP/HTTP exporter.

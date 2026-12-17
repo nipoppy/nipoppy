@@ -13,7 +13,7 @@ from nipoppy.cli.options import (
     password_file_option,
     study_option,
 )
-from nipoppy.env import PipelineTypeEnum
+from nipoppy.constants import PipelineTypeEnum
 from nipoppy.zenodo_api import ZenodoAPI
 
 

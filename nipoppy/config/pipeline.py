@@ -27,7 +27,7 @@ from nipoppy.config.schema import (
     ensure_schema_support,
     get_current_schema_version,
 )
-from nipoppy.env import (
+from nipoppy.constants import (
     BIDS_PATH_INJECTION_PREFIX,
     DEFAULT_PIPELINE_STEP_NAME,
     ConfigType,

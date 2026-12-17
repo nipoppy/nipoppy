@@ -5,7 +5,11 @@ from pathlib import Path
 
 import rich_click as click
 
-from nipoppy.env import BIDS_SESSION_PREFIX, BIDS_SUBJECT_PREFIX, TELEMETRY_ENV_VAR
+from nipoppy.constants import (
+    BIDS_SESSION_PREFIX,
+    BIDS_SUBJECT_PREFIX,
+    TELEMETRY_ENV_VAR,
+)
 from nipoppy.logger import get_logger
 
 logger = get_logger()

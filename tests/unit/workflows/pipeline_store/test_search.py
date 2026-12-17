@@ -7,7 +7,7 @@ import pytest
 import pytest_mock
 from rich.table import Table
 
-from nipoppy.env import ZENODO_COMMUNITY_ID, PipelineTypeEnum
+from nipoppy.constants import ZENODO_COMMUNITY_ID, PipelineTypeEnum
 from nipoppy.workflows.pipeline_store.search import PipelineSearchWorkflow
 
 

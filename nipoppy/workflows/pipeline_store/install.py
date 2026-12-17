@@ -8,8 +8,8 @@ from pathlib import Path
 from nipoppy.config.main import Config
 from nipoppy.config.pipeline import BasePipelineConfig
 from nipoppy.console import CONSOLE_STDERR, CONSOLE_STDOUT
+from nipoppy.constants import ContainerCommandEnum, StrOrPathLike
 from nipoppy.container import get_container_handler
-from nipoppy.env import ContainerCommandEnum, StrOrPathLike
 from nipoppy.exceptions import (
     ConfigError,
     FileOperationError,

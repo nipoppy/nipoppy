@@ -11,7 +11,7 @@ from pydantic import ConfigDict, Field, model_validator
 from pydantic_core import to_jsonable_python
 
 from nipoppy.config.container import _SchemaWithContainerConfig
-from nipoppy.env import DEFAULT_PIPELINE_STEP_NAME
+from nipoppy.constants import DEFAULT_PIPELINE_STEP_NAME
 from nipoppy.exceptions import ConfigError
 from nipoppy.layout import DEFAULT_LAYOUT_INFO
 from nipoppy.tabular.curation_status import CurationStatusTable

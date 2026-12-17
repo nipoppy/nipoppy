@@ -17,7 +17,7 @@ from rich_click import UsageError
 from nipoppy.cli.cli import cli
 from nipoppy.cli.groups import OrderedAliasedGroupWithDotenv
 from nipoppy.cli.options import check_at_most_one_flag_specified, study_option
-from nipoppy.env import TELEMETRY_ENV_VAR
+from nipoppy.constants import TELEMETRY_ENV_VAR
 from nipoppy.exceptions import ReturnCode
 from tests.conftest import PASSWORD_FILE, list_cli_commands
 

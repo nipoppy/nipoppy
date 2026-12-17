@@ -5,7 +5,7 @@ from pathlib import Path
 
 from nipoppy.config.pipeline import BasePipelineConfig
 from nipoppy.console import CONSOLE_STDOUT
-from nipoppy.env import StrOrPathLike
+from nipoppy.constants import StrOrPathLike
 from nipoppy.exceptions import TerminatedByUserError, WorkflowError
 from nipoppy.layout import DatasetLayout
 from nipoppy.logger import get_logger

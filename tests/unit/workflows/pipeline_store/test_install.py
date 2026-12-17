@@ -12,12 +12,12 @@ import pytest_mock
 from nipoppy.config.main import Config
 from nipoppy.config.pipeline import ProcessingPipelineConfig
 from nipoppy.config.schema import get_current_schema_version
-from nipoppy.container import ApptainerHandler, DockerHandler
-from nipoppy.env import (
+from nipoppy.constants import (
     ConfigType,
     ContainerCommandEnum,
     PipelineTypeEnum,
 )
+from nipoppy.container import ApptainerHandler, DockerHandler
 from nipoppy.exceptions import (
     ConfigError,
     FileOperationError,

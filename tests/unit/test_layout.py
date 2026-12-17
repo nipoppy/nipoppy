@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from nipoppy.config.schema import EARLIEST_SCHEMA_VERSION
-from nipoppy.env import PipelineTypeEnum
+from nipoppy.constants import PipelineTypeEnum
 from nipoppy.exceptions import FileOperationError, LayoutError
 from nipoppy.layout import DatasetLayout, LayoutConfig, PathInfo
 from nipoppy.utils.utils import DPATH_LAYOUTS, FPATH_DEFAULT_LAYOUT, load_json

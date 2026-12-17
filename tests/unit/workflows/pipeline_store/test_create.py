@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nipoppy.env import PROGRAM_VERSION, PipelineTypeEnum
+from nipoppy.constants import PROGRAM_VERSION, PipelineTypeEnum
 from nipoppy.exceptions import FileOperationError, WorkflowError
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import TEMPLATE_PIPELINE_PATH, load_json

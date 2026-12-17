@@ -8,7 +8,7 @@ from pathlib import Path
 from nipoppy.base import Base
 from nipoppy.config.main import Config
 from nipoppy.config.pipeline import BasePipelineConfig
-from nipoppy.env import PipelineTypeEnum
+from nipoppy.constants import PipelineTypeEnum
 from nipoppy.exceptions import ConfigError
 from nipoppy.layout import DatasetLayout
 from nipoppy.logger import get_logger

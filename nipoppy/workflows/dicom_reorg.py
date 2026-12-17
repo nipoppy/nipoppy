@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pydicom
 
-from nipoppy.env import StrOrPathLike
+from nipoppy.constants import StrOrPathLike
 from nipoppy.exceptions import FileOperationError, ReturnCode, WorkflowError
 from nipoppy.logger import get_logger
 from nipoppy.tabular.curation_status import update_curation_status_table

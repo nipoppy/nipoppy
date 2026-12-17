@@ -8,7 +8,7 @@ from tarfile import is_tarfile
 from typing import TYPE_CHECKING
 
 from nipoppy.config.tracker import TrackerConfig
-from nipoppy.env import BIDS_PATH_INJECTION_PREFIX, EXT_TAR, StrOrPathLike
+from nipoppy.constants import BIDS_PATH_INJECTION_PREFIX, EXT_TAR, StrOrPathLike
 from nipoppy.exceptions import ConfigError, FileOperationError, WorkflowError
 from nipoppy.logger import get_logger
 from nipoppy.utils import fileops

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from nipoppy.env import StrOrPathLike
+from nipoppy.constants import StrOrPathLike
 from nipoppy.logger import get_logger
 from nipoppy.tabular.curation_status import generate_curation_status_table
 from nipoppy.workflows.base import BaseDatasetWorkflow

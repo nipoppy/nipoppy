@@ -13,8 +13,8 @@ from typing_extensions import override
 from nipoppy.config.boutiques import BoutiquesConfig
 from nipoppy.config.container import ContainerConfig
 from nipoppy.config.hpc import HpcConfig
+from nipoppy.constants import ContainerCommandEnum, StrOrPathLike
 from nipoppy.container import ContainerHandler, get_container_handler
-from nipoppy.env import ContainerCommandEnum, StrOrPathLike
 from nipoppy.logger import get_logger
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import TEMPLATE_REPLACE_PATTERN, get_pipeline_tag, load_json

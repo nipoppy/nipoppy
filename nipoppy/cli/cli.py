@@ -28,7 +28,7 @@ from nipoppy.cli.options import (
     study_option,
 )
 from nipoppy.cli.pipeline_catalog import pipeline
-from nipoppy.env import FPATH_USER_CONFIG, PROGRAM_VERSION
+from nipoppy.constants import FPATH_USER_CONFIG, PROGRAM_VERSION
 
 click.rich_click.OPTION_GROUPS = {
     "nipoppy *": [

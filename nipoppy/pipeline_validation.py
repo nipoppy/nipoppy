@@ -17,7 +17,7 @@ from nipoppy.config.pipeline import (
 from nipoppy.config.pipeline_step import ProcPipelineStepConfig
 from nipoppy.config.schema import ensure_schema_version_exists
 from nipoppy.config.tracker import TrackerConfig
-from nipoppy.env import ConfigType, PipelineTypeEnum, StrOrPathLike
+from nipoppy.constants import ConfigType, PipelineTypeEnum, StrOrPathLike
 from nipoppy.exceptions import ConfigError, FileOperationError
 from nipoppy.layout import DatasetLayout, LayoutError
 from nipoppy.logger import get_logger

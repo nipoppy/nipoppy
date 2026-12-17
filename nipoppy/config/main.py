@@ -24,7 +24,7 @@ from nipoppy.config.schema import (
     ensure_schema_support,
     get_current_schema_version,
 )
-from nipoppy.env import ConfigType, PipelineTypeEnum, StrOrPathLike
+from nipoppy.constants import ConfigType, PipelineTypeEnum, StrOrPathLike
 from nipoppy.exceptions import ConfigError
 from nipoppy.layout import DEFAULT_LAYOUT_INFO
 from nipoppy.tabular.dicom_dir_map import DicomDirMap
@@ -291,7 +291,7 @@ class Config(_SchemaWithContainerConfig):
 
         Parameters
         ----------
-        fpath : nipoppy.env.StrOrPathLike
+        fpath : nipoppy.constants.StrOrPathLike
             Path to the JSON file to write
         """
         fpath: Path = Path(fpath)

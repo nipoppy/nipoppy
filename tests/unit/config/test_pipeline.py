@@ -17,7 +17,7 @@ from nipoppy.config.schema import (
     EARLIEST_SCHEMA_VERSION,
     get_current_schema_version,
 )
-from nipoppy.env import ConfigType, PipelineTypeEnum
+from nipoppy.constants import ConfigType, PipelineTypeEnum
 
 FIELDS_BASE_PIPELINE = [
     "NAME",
