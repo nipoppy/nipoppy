@@ -69,6 +69,7 @@ class LocalExecutor(Executor[ResultT]):
         self,
         work_fn: Callable[[WorkItem], ResultT],
         error_message_builder: Callable[[WorkItem], str],
+        on_complete: Callable[[ExecutorResult[ResultT]], None] | None = None,
         n_jobs: int = 1,
         show_progress: bool = False,
         progress_bar_description: str = "Working...",  # default used by rich
@@ -78,6 +79,7 @@ class LocalExecutor(Executor[ResultT]):
         self.work_fn = work_fn
         self.n_jobs = n_jobs
         self.error_message_builder = error_message_builder
+        self.on_complete = on_complete
         self.show_progress = show_progress
         self.progress_bar_description = progress_bar_description
 
@@ -104,11 +106,16 @@ class LocalExecutor(Executor[ResultT]):
 
         _log_summary_message(n_success, n_total, is_study_level=is_study_level)
 
-        return ExecutorResult(
+        result = ExecutorResult(
             return_code=_get_return_code(n_success, n_total),
             _successes=successes,
             _failures=failures,
         )
+
+        if self.on_complete:
+            self.on_complete(result)
+
+        return result
 
     def _work_fn_wrapper(self, item: WorkItem) -> tuple[bool, ResultT | None]:
         """

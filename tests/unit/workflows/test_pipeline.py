@@ -952,15 +952,6 @@ def test_run_main_local_execution(workflow: PipelineWorkflow):
     assert workflow.return_code == ReturnCode.SUCCESS
 
 
-def test_run_main_returns_execution_output(
-    workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
-):
-    mocker.patch.object(workflow, "get_participants_sessions_to_run", return_value=[])
-    mocked = mocker.patch.object(workflow, "_handle_execution_strategy")
-
-    assert workflow.run_main() is mocked.return_value
-
-
 @pytest.mark.parametrize("write_subcohort", ["list.tsv", "to_run.tsv"])
 @pytest.mark.parametrize("dry_run", [True, False])
 def test_run_main_write_subcohort(

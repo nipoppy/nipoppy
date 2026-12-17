@@ -604,14 +604,12 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
 
         return list(participants_sessions)
 
-    def _handle_execution_strategy(
-        self, participants_sessions
-    ) -> ExecutorResult | None:
+    def _handle_execution_strategy(self, participants_sessions) -> None:
         """Handle the execution strategy based on the workflow configuration."""
         if self.write_subcohort is not None:
-            return self._write_subcohort_to_file(participants_sessions)
+            self._write_subcohort_to_file(participants_sessions)
         else:
-            return self._run_with_executor(participants_sessions)
+            self._run_with_executor(participants_sessions)
 
     def _check_filter_args_compatibility(self):
         """Warn if participant/session ID filters cannot be applied."""
@@ -637,7 +635,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
                 hint="Remove the incompatible flag(s)",
             )
 
-    def run_main(self) -> ExecutorResult | None:
+    def run_main(self) -> None:
         """Run the pipeline."""
         participants_sessions = self.get_participants_sessions_to_run(
             self.participant_id, self.session_id
@@ -650,11 +648,8 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             participants_sessions=participants_sessions,
             analysis_level=self.pipeline_step_config.ANALYSIS_LEVEL,
         )
-        output = self._handle_execution_strategy(participants_sessions)
-
+        self._handle_execution_strategy(participants_sessions)
         self._log_summary_message()
-
-        return output
 
     def _filter_by_subcohort(self, participants_sessions: Iterable) -> list:
         """Filter participants/sessions by subcohort file."""
@@ -701,8 +696,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         self.n_success += result.n_success
         self.n_total += result.n_total
         self.return_code = result.return_code
-
-        return result
 
     def _log_summary_message(self):
         """Log a summary message."""
