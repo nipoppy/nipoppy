@@ -12,6 +12,7 @@ from nipoppy.utils.utils import FPATH_SAMPLE_CONFIG, TEMPLATE_PIPELINE_PATH
 DPATH_INSERTS = Path(__file__).parent.parent / "source" / "_inserts"
 
 if __name__ == "__main__":
+    # ensure the injected version is either "latest" or an official release
     docs_version = "latest"
     try:
         parsed_version = Version(PROGRAM_VERSION)
