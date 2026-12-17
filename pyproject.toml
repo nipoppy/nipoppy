@@ -48,6 +48,7 @@ doc = [
     "furo",
     "mdit-py-plugins",
     "myst-parser>=5.1.0",
+    "packaging",
     "sphinx",
     "sphinx-autoapi",
     "sphinx-click",
