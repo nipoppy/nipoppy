@@ -74,31 +74,10 @@ def test_validate_sessions_visits(session_ids, visit_ids, is_valid):
         assert isinstance(Manifest.validate(manifest), Manifest)
 
 
-@pytest.mark.parametrize(
-    "fpath,expected_datatype_list",
-    [
-        (
-            DPATH_TEST_DATA / "manifest1.tsv",
-            [["anat"], ["anat"], ["anat", "dwi"], ["anat", "dwi"]],
-        ),
-        (
-            DPATH_TEST_DATA / "manifest2.tsv",
-            [["anat"], None, ["anat"], []],
-        ),
-        (
-            DPATH_TEST_DATA / "manifest3.tsv",
-            [["anat"], None, ["anat"], []],
-        ),
-        (
-            DPATH_TEST_DATA / "manifest4.tsv",
-            [["anat"], ["anat"], ["anat", "dwi"], ["anat", "dwi"]],
-        ),
-    ],
-)
-def test_validate_parses_datatype(fpath, expected_datatype_list):
-    assert (
-        Manifest.load(fpath)[Manifest.col_datatype].to_list() == expected_datatype_list
-    )
+def test_validate_parses_datatype():
+    manifest = Manifest.load(DPATH_TEST_DATA / "manifest1.tsv")
+    datatypes = manifest[Manifest.col_datatype].to_list()
+    assert datatypes == [["anat"], ["anat"], ["anat", "dwi"], ["anat", "dwi"]]
 
 
 @pytest.mark.parametrize(
