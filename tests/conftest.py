@@ -23,6 +23,7 @@ from nipoppy.constants import (
     PipelineTypeEnum,
     StrOrPathLike,
 )
+from nipoppy.exceptions import ExecutionError
 from nipoppy.layout import DatasetLayout
 from nipoppy.logger import NipoppyLogger, get_logger
 from nipoppy.study import Study
@@ -107,11 +108,10 @@ def disable_telemetry(
     mocker: pytest_mock.MockerFixture,
 ):
     """Disable telemetry and interactive telemetry prompts during tests."""
-    # setenv also undoes any change the code under test makes to this variable
     monkeypatch.setenv(TELEMETRY_ENV_VAR, "0")
     mocker.patch(
-        "nipoppy.workflows.base.CONSOLE_STDOUT.confirm_with_timeout",
-        return_value=None,
+        "nipoppy.console.CONSOLE_STDOUT.confirm",
+        side_effect=ExecutionError("Non-interactive terminal detected."),
     )
 
 

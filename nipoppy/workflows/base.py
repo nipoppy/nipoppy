@@ -12,7 +12,6 @@ from functools import cached_property
 from pathlib import Path
 from typing import Protocol
 
-from dotenv import set_key
 from pydantic_core import ValidationError
 
 from nipoppy.base import Base
@@ -25,10 +24,15 @@ from nipoppy.constants import (
     FPATH_USER_DOTENV,
     PROGRAM_NAME,
     TELEMETRY_ENV_VAR,
-    TELEMETRY_PROMPT_TIMEOUT_SECONDS,
     StrOrPathLike,
 )
-from nipoppy.exceptions import FileOperationError, NipoppyError, ReturnCode
+from nipoppy.env import save_env_var
+from nipoppy.exceptions import (
+    ExecutionError,
+    FileOperationError,
+    NipoppyError,
+    ReturnCode,
+)
 from nipoppy.layout import DatasetLayout
 from nipoppy.logger import get_logger
 from nipoppy.study import Study
@@ -177,34 +181,6 @@ def _run_command(
     return run_output
 
 
-def _prompt_for_telemetry_preference(
-    timeout: float = TELEMETRY_PROMPT_TIMEOUT_SECONDS,
-) -> bool | None:
-    """Ask whether to enable telemetry for the current dataset.
-
-    Parameters
-    ----------
-    timeout : float, optional
-        Seconds to wait for an interactive response before skipping, by default
-        ``TELEMETRY_PROMPT_TIMEOUT_SECONDS``.
-
-    Returns
-    -------
-    bool | None
-        True for yes, False for no/Enter, or None if non-interactive or timed out.
-    """
-    return CONSOLE_STDOUT.confirm_with_timeout(
-        f"Enable telemetry for this dataset? (No after {timeout:g}s)",
-        timeout=timeout,
-        default=False,
-        preamble=(
-            f"{PROGRAM_NAME} can send anonymous usage statistics (command name, "
-            "success/failure, version, and country looked up from your IP address) "
-            "to help guide development."
-        ),
-    )
-
-
 class BaseWorkflow(Base, ABC):
     """Base workflow class with logging/subprocess/filesystem utilities."""
 
@@ -244,12 +220,16 @@ class BaseWorkflow(Base, ABC):
     def run_setup(self):
         """Run the setup part of the workflow."""
         self.return_code = ReturnCode.SUCCESS
+        self._telemetry = None
         logger.debug(self)
         if self.dry_run:
             logger.info("Doing a dry run")
         if self.telemetry:
             self._telemetry = get_telemetry_handler()
-        logger.debug(f"Telemetry enabled: {self._telemetry is not None}")
+        telemetry_enabled = (
+            self._telemetry is not None and self._telemetry.is_initialized
+        )
+        logger.debug(f"Telemetry enabled: {telemetry_enabled}")
 
     @abstractmethod
     def run_main(self):
@@ -320,6 +300,7 @@ class BaseDatasetWorkflow(BaseWorkflow, ABC):
         telemetry: bool | None = None,
         _skip_logfile: bool = False,
         _validate_layout: bool = True,
+        _defer_telemetry_save: bool = False,
     ):
         """Initialize the workflow instance.
 
@@ -341,6 +322,10 @@ class BaseDatasetWorkflow(BaseWorkflow, ABC):
             If True, do not write log to file, by default False
         _validate_layout : bool, optional
             If True, validate the layout during setup, by default True
+        _defer_telemetry_save : bool, optional
+            If True, skip saving the telemetry preference during ``run_setup``
+            so a subclass (e.g. ``InitWorkflow``) can save it later once
+            ``dpath_root`` exists, by default False
         """
         super().__init__(
             name=name, verbose=verbose, dry_run=dry_run, telemetry=telemetry
@@ -351,6 +336,7 @@ class BaseDatasetWorkflow(BaseWorkflow, ABC):
         self.fpath_layout = fpath_layout
         self._skip_logfile = _skip_logfile
         self._validate_layout = _validate_layout
+        self._defer_telemetry_save = _defer_telemetry_save
         self._telemetry_choice: bool | None = None
 
         self.study = Study(
@@ -387,29 +373,41 @@ class BaseDatasetWorkflow(BaseWorkflow, ABC):
 
         self._telemetry_choice = None
         if self.telemetry is None:
-            choice = _prompt_for_telemetry_preference()
+            try:
+                choice = CONSOLE_STDOUT.confirm(
+                    f"{PROGRAM_NAME} can send anonymous usage statistics "
+                    "(command name, success/failure, version, and country "
+                    "looked up from your IP address) to help guide development.\n"
+                    "Enable telemetry for this dataset?",
+                    kwargs_call={"default": False},
+                )
+            except (ExecutionError, EOFError):
+                choice = None
             if choice is not None:
                 self._telemetry_choice = choice
                 self.telemetry = choice
-                if self._validate_layout and not self.dry_run:
-                    self._save_telemetry_preference()
+                if not self._defer_telemetry_save:
+                    self._save_telemetry_preference(choice, dry_run=self.dry_run)
 
         super().run_setup()
 
-    def _save_telemetry_preference(self) -> None:
+    def _save_telemetry_preference(self, choice: bool, dry_run: bool = False) -> None:
         """Persist the telemetry preference to the study's .env file."""
         fpath_dotenv = Path(
             process_template_str(FPATH_STUDY_DOTENV, dpath_root=self.dpath_root)
         )
-        value = str(int(self._telemetry_choice))
-        set_key(fpath_dotenv, TELEMETRY_ENV_VAR, value, quote_mode="never")
+        value = str(int(choice))
+        saved = save_env_var(fpath_dotenv, TELEMETRY_ENV_VAR, value, dry_run=dry_run)
         dpath_user_dotenv = Path(FPATH_USER_DOTENV).parent
-        logger.info(
-            f"Telemetry preference saved to {fpath_dotenv}. "
+        global_hint = (
             "To apply it to all your datasets, run:\n"
             f"    mkdir -p {dpath_user_dotenv} && "
             f"echo '{TELEMETRY_ENV_VAR}={value}' >> {FPATH_USER_DOTENV}"
         )
+        if saved:
+            logger.info(f"Telemetry preference saved to {fpath_dotenv}. {global_hint}")
+        else:
+            logger.info(global_hint)
 
     @cached_property
     def curation_status_table(self) -> CurationStatusTable:

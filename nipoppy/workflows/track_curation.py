@@ -19,8 +19,8 @@ class TrackCurationWorkflow(BaseDatasetWorkflow):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
-        telemetry: bool | None = None,
         regenerate: bool | None = None,  # deprecated
+        telemetry: bool | None = None,
     ):
         """Initialize the workflow."""
         super().__init__(

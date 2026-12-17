@@ -40,8 +40,8 @@ class PipelineInstallWorkflow(BaseDatasetWorkflow):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
-        telemetry: bool | None = None,
         skip_container: bool = False,
+        telemetry: bool | None = None,
     ):
         """Initialize the workflow."""
         if assume_yes and skip_container:

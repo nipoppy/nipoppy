@@ -56,8 +56,8 @@ class ProcessingRunner(Runner):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
-        telemetry: bool | None = None,
         hpc: str | None = None,
+        telemetry: bool | None = None,
     ):
         super().__init__(
             dpath_root=dpath_root,

@@ -34,6 +34,6 @@ Nipoppy can collect anonymous usage statistics (command name, return code/status
 
 You can control telemetry using the `--telemetry` / `--no-telemetry` CLI flags or the `NIPOPPY_TELEMETRY_ENABLED` environment variable (in your shell, {{dpath_root}}`/.env`, or `~/.nipoppy/.env`), following the standard priority order above:
 
-- Accepted boolean values for `NIPOPPY_TELEMETRY_ENABLED` are Click's standard booleans (`1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`, case-insensitive). Any other non-empty value will raise a CLI usage error.
-- When no preference is configured on an interactive terminal, dataset commands will prompt once (defaulting to **No** after 10 seconds without blocking automated or non-interactive runs) and save an explicit answer to {{dpath_root}}`/.env`.
+- Accepted boolean values for `NIPOPPY_TELEMETRY_ENABLED` are Click's standard booleans (`1`/`0`, `true`/`false`, `t`/`f`, `yes`/`no`, `y`/`n`, `on`/`off`, case-insensitive). An empty value (`""`) is treated as unset, whitespace-only values parse as `False`, and any other value raises a CLI usage error.
+- When no preference is configured on an interactive terminal, dataset commands prompt for confirmation (defaulting to **No** on Enter) and save your answer to {{dpath_root}}`/.env` (except under `--dry-run` or on read-only study directories). Non-interactive terminals skip the prompt without blocking, and non-dataset commands (`pipeline search`, `pipeline create`, `pipeline validate`, `pipeline upload`) do not prompt.
 - Nipoppy does not create `~/.nipoppy/.env` automatically; to apply a preference globally across all studies, add `NIPOPPY_TELEMETRY_ENABLED=1` (or `0`) to `~/.nipoppy/.env`.

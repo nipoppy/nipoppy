@@ -1,38 +1,12 @@
 """Custom Click groups."""
 
-from collections.abc import Iterable
-from pathlib import Path
-
 import rich_click as click
-from dotenv import load_dotenv
 
 from nipoppy.cli.options import study_option
-from nipoppy.constants import DEFAULT_DOTENV_PATHS
+from nipoppy.env import load_dotenv_files
 from nipoppy.logger import get_logger
-from nipoppy.utils.utils import is_nipoppy_project, process_template_str
 
 logger = get_logger()
-
-
-def _load_dotenv_files(
-    dpath_root: Path, fpaths_dotenv: Iterable[str] = DEFAULT_DOTENV_PATHS
-):
-    """Load .env files."""
-    dpath_root = is_nipoppy_project(dpath_root) or dpath_root
-
-    for fpath_dotenv in fpaths_dotenv:
-        fpath_dotenv = process_template_str(
-            fpath_dotenv,
-            dpath_root=dpath_root,
-        )
-        fpath_dotenv = Path(fpath_dotenv).expanduser()
-        if fpath_dotenv.is_file():
-            # the logger only logs at INFO or higher at this point
-            logger.info(f"Loading environment variables from {fpath_dotenv}")
-
-            # load_dotenv logs warnings instead of raising exceptions
-            # so no need to catch them
-            load_dotenv(fpath_dotenv, override=False)
 
 
 class OrderedAliasedGroup(click.RichGroup):
@@ -94,6 +68,6 @@ class OrderedAliasedGroupWithDotenv(OrderedAliasedGroup):
             "dpath_root"
         )
 
-        _load_dotenv_files(dpath_root)
+        load_dotenv_files(dpath_root)
 
         return super().make_context(info_name, args, *remaining_args, **kwargs)

@@ -648,13 +648,15 @@ class TestInitTelemetry:
         answer: bool,
         mocker: pytest_mock.MockerFixture,
     ):
-        """InitWorkflow defers writing .env until the study directory is created."""
+        """InitWorkflow defers writing .env until dpath_root exists and records location."""
         workflow.telemetry = None
         mocker.patch(
-            "nipoppy.workflows.base._prompt_for_telemetry_preference",
-            return_value=answer,
+            "nipoppy.workflows.base.CONSOLE_STDOUT.confirm", return_value=answer
         )
-        mocker.patch("nipoppy.workflows.base.get_telemetry_handler")
+        handler = mocker.Mock(is_initialized=True)
+        mocker.patch(
+            "nipoppy.workflows.base.get_telemetry_handler", return_value=handler
+        )
 
         workflow.run()
 
@@ -662,6 +664,47 @@ class TestInitTelemetry:
         assert (
             workflow.dpath_root / ".env"
         ).read_text() == f"{TELEMETRY_ENV_VAR}={int(answer)}\n"
+        assert handler.record_location_async.called is answer
+
+    def test_dry_run_skips_dotenv_write(
+        self,
+        workflow: InitWorkflow,
+        mocker: pytest_mock.MockerFixture,
+    ):
+        """InitWorkflow --dry-run tracks telemetry without writing .env or dirs."""
+        workflow.telemetry = None
+        workflow.dry_run = True
+        mocker.patch("nipoppy.workflows.base.CONSOLE_STDOUT.confirm", return_value=True)
+        handler = mocker.Mock(is_initialized=True)
+        mocker.patch(
+            "nipoppy.workflows.base.get_telemetry_handler", return_value=handler
+        )
+
+        workflow.run()
+
+        handler.record_location_async.assert_called_once()
+        assert not workflow.dpath_root.exists()
+
+    @pytest.mark.parametrize("telemetry", [True, False])
+    def test_preset_telemetry_skips_prompt(
+        self,
+        workflow: InitWorkflow,
+        telemetry: bool,
+        mocker: pytest_mock.MockerFixture,
+    ):
+        """Preset telemetry skips prompting and records location iff True."""
+        workflow.telemetry = telemetry
+        mocked_confirm = mocker.patch("nipoppy.workflows.base.CONSOLE_STDOUT.confirm")
+        handler = mocker.Mock(is_initialized=True)
+        mocker.patch(
+            "nipoppy.workflows.base.get_telemetry_handler", return_value=handler
+        )
+
+        workflow.run()
+
+        mocked_confirm.assert_not_called()
+        assert not (workflow.dpath_root / ".env").exists()
+        assert handler.record_location_async.called is telemetry
 
     def test_invalid_root_skips_prompt(
         self,
@@ -672,13 +715,11 @@ class TestInitTelemetry:
         workflow.dpath_root.mkdir(parents=True)
         (workflow.dpath_root / "existing_file").touch()
         workflow.telemetry = None
-        mocked_prompt = mocker.patch(
-            "nipoppy.workflows.base._prompt_for_telemetry_preference"
-        )
+        mocked_confirm = mocker.patch("nipoppy.workflows.base.CONSOLE_STDOUT.confirm")
 
         with pytest.raises(
             FileOperationError, match="Study root directory is non-empty"
         ):
             workflow.run()
 
-        mocked_prompt.assert_not_called()
+        mocked_confirm.assert_not_called()

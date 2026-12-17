@@ -47,8 +47,8 @@ class PipelineSearchWorkflow(BaseWorkflow):
         size: int = 10,
         verbose: bool = False,
         dry_run: bool = False,
-        telemetry: bool | None = None,
         pipeline_type: PipelineTypeEnum | None = None,
+        telemetry: bool | None = None,
     ):
         """Initialize the workflow."""
         super().__init__(

@@ -63,6 +63,7 @@ class InitWorkflow(BaseDatasetWorkflow):
             telemetry=telemetry,
             _skip_logfile=True,
             _validate_layout=False,
+            _defer_telemetry_save=True,
         )
         self.fname_readme = "README.md"
         self.bids_source = bids_source
@@ -70,14 +71,10 @@ class InitWorkflow(BaseDatasetWorkflow):
         self.force = force
         self.container_store = container_store
         self.default_config = default_config
-        self._study_root_validated = False
 
     def run_setup(self):
         """Validate the study root before prompting for telemetry preference."""
-        self._study_root_validated = False
-        if self.telemetry is None:
-            self._validate_study_root()
-            self._study_root_validated = True
+        self._validate_study_root()
         super().run_setup()
 
     def run_main(self):
@@ -88,8 +85,6 @@ class InitWorkflow(BaseDatasetWorkflow):
         Copy default config files.
         Copy HPC config files.
         """
-        if not self._study_root_validated:
-            self._validate_study_root()
         if self._telemetry is not None:
             self._telemetry.record_location_async()
 
@@ -166,8 +161,10 @@ class InitWorkflow(BaseDatasetWorkflow):
             dry_run=self.dry_run,
         )
 
-        if not self.dry_run and self._telemetry_choice is not None:
-            self._save_telemetry_preference()
+        if self._telemetry_choice is not None:
+            self._save_telemetry_preference(
+                self._telemetry_choice, dry_run=self.dry_run
+            )
 
         logger.success(f"Successfully initialized a dataset at {self.dpath_root}!")
 

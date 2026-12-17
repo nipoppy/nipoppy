@@ -485,30 +485,17 @@ def test_cli_command(
 class TestTelemetryPrecedence:
     """Precedence chain: CLI > runtime env > study .env > user .env > unset."""
 
-    @pytest.mark.parametrize(
-        "user_dotenv,study_dotenv,env_val,flag,expected",
-        [
-            ("1", None, None, None, True),
-            ("1", "0", None, None, False),
-            ("0", "0", "1", None, True),
-            ("1", "1", "1", "--no-telemetry", False),
-            ("0", "0", "0", "--telemetry", True),
-            (None, None, None, None, None),
-        ],
-    )
-    def test_precedence(
+    def _invoke_status(
         self,
-        user_dotenv: str | None,
-        study_dotenv: str | None,
-        env_val: str | None,
-        flag: str | None,
-        expected: bool | None,
+        tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         mocker: pytest_mock.MockerFixture,
-        tmp_path: Path,
-        restore_environment,
-    ):
-        """CLI flag > runtime env > study .env > user .env > unset."""
+        *,
+        user_dotenv: str | None = None,
+        study_dotenv: str | None = None,
+        env_val: str | None = None,
+        flag: str | None = None,
+    ) -> bool | None:
         dpath_home = tmp_path / "home"
         if user_dotenv is not None:
             fpath_user = dpath_home / ".nipoppy" / ".env"
@@ -516,7 +503,7 @@ class TestTelemetryPrecedence:
             fpath_user.write_text(f"{TELEMETRY_ENV_VAR}={user_dotenv}\n")
 
         dpath_study = tmp_path / "study"
-        dpath_study.mkdir()
+        dpath_study.mkdir(exist_ok=True)
         if study_dotenv is not None:
             (dpath_study / ".env").write_text(f"{TELEMETRY_ENV_VAR}={study_dotenv}\n")
 
@@ -534,22 +521,156 @@ class TestTelemetryPrecedence:
             args.append(flag)
 
         _assert_command_success(args)
-
         mocked_workflow_cls.assert_called_once()
-        assert mocked_workflow_cls.call_args.kwargs["telemetry"] is expected
+        return mocked_workflow_cls.call_args.kwargs["telemetry"]
+
+    def test_unset_passes_none(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: pytest_mock.MockerFixture,
+        restore_environment,
+    ):
+        """With no flag, env var, or .env, telemetry defaults to None."""
+        assert self._invoke_status(tmp_path, monkeypatch, mocker) is None
+
+    def test_user_dotenv(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: pytest_mock.MockerFixture,
+        restore_environment,
+    ):
+        """User ~/.nipoppy/.env sets telemetry when nothing higher overrides it."""
+        assert (
+            self._invoke_status(tmp_path, monkeypatch, mocker, user_dotenv="1") is True
+        )
+
+    def test_study_dotenv_overrides_user_dotenv(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: pytest_mock.MockerFixture,
+        restore_environment,
+    ):
+        """Study .env takes precedence over user ~/.nipoppy/.env."""
+        assert (
+            self._invoke_status(
+                tmp_path, monkeypatch, mocker, user_dotenv="1", study_dotenv="0"
+            )
+            is False
+        )
+
+    def test_env_overrides_dotenv(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: pytest_mock.MockerFixture,
+        restore_environment,
+    ):
+        """Runtime env var takes precedence over study and user .env."""
+        assert (
+            self._invoke_status(
+                tmp_path,
+                monkeypatch,
+                mocker,
+                user_dotenv="0",
+                study_dotenv="0",
+                env_val="1",
+            )
+            is True
+        )
+
+    @pytest.mark.parametrize(
+        "flag,env_val,expected",
+        [("--no-telemetry", "1", False), ("--telemetry", "0", True)],
+    )
+    def test_cli_flag_overrides_env(
+        self,
+        flag: str,
+        env_val: str,
+        expected: bool,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: pytest_mock.MockerFixture,
+        restore_environment,
+    ):
+        """CLI --telemetry/--no-telemetry overrides runtime env and .env files."""
+        assert (
+            self._invoke_status(
+                tmp_path,
+                monkeypatch,
+                mocker,
+                user_dotenv=env_val,
+                study_dotenv=env_val,
+                env_val=env_val,
+                flag=flag,
+            )
+            is expected
+        )
 
     def test_invalid_envvar_fails(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        restore_environment,
     ):
         """Invalid NIPOPPY_TELEMETRY_ENABLED value exits with Click error code 2."""
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
         monkeypatch.setenv(TELEMETRY_ENV_VAR, "boom")
 
         result = runner.invoke(cli, ["status", "--study", str(tmp_path)])
 
         assert result.exit_code == 2
         assert "not a valid boolean" in result.output
+
+    @pytest.mark.parametrize(
+        "command_args,workflow_path",
+        [
+            (
+                ["status", "--study", "[dir]"],
+                "nipoppy.workflows.dataset_status.StatusWorkflow",
+            ),
+            (
+                ["process", "--study", "[dir]", "--pipeline", "p"],
+                "nipoppy.workflows.processing_runner.ProcessingRunner",
+            ),
+            (
+                ["track-curation", "--study", "[dir]"],
+                "nipoppy.workflows.track_curation.TrackCurationWorkflow",
+            ),
+            (
+                ["pipeline", "install", "--study", "[dir]", "[dir]"],
+                "nipoppy.workflows.pipeline_store.install.PipelineInstallWorkflow",
+            ),
+            (
+                ["pipeline", "search", "mriqc"],
+                "nipoppy.workflows.pipeline_store.search.PipelineSearchWorkflow",
+            ),
+        ],
+    )
+    def test_workflows_forward_telemetry_flag(
+        self,
+        command_args: list[str],
+        workflow_path: str,
+        tmp_path: Path,
+        mocker: pytest_mock.MockerFixture,
+    ):
+        """Concrete workflow classes accept and store telemetry from the CLI."""
+        dpath = tmp_path / "dir"
+        dpath.mkdir()
+        args = [arg.replace("[dir]", str(dpath)) for arg in command_args] + [
+            "--telemetry"
+        ]
+        captured = []
+
+        def _capture_run(self):
+            captured.append(self.telemetry)
+
+        mocker.patch(f"{workflow_path}.run", _capture_run)
+        _assert_command_success(args)
+
+        assert captured == [True]
 
 
 @pytest.mark.parametrize("command", list_cli_commands(cli))
