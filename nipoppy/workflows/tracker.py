@@ -11,7 +11,6 @@ from nipoppy.exceptions import NipoppyError
 from nipoppy.logger import get_logger
 from nipoppy.tabular.processing_status import ProcessingStatusTable
 from nipoppy.workflows.executor import ExecutorResult
-from nipoppy.workflows.local_executor import LocalExecutor
 from nipoppy.workflows.pipeline import BasePipelineWorkflow
 
 logger = get_logger()
@@ -37,16 +36,18 @@ class PipelineTracker(BasePipelineWorkflow):
             dpath_root=dpath_root,
             name="track_processing",
             pipeline_name=pipeline_name,
-            executor=LocalExecutor(
-                work_fn=lambda item: self._track(item.participant_id, item.session_id),
-                error_message_builder=lambda item: (
+            _local_executor_kwargs={
+                "work_fn": lambda item: self._track(
+                    item.participant_id, item.session_id
+                ),
+                "error_message_builder": lambda item: (
                     f"Error tracking {self.pipeline_name} {self.pipeline_version}"
                     f" for participant {item.participant_id}, session {item.session_id}"
                 ),
-                n_jobs=n_jobs,
-                progress_bar_description="Tracking...",
-                show_progress=True,
-            ),
+                "n_jobs": n_jobs,
+                "progress_bar_description": "Tracking...",
+                "show_progress": True,
+            },
             pipeline_version=pipeline_version,
             pipeline_step=pipeline_step,
             participant_id=participant_id,
@@ -192,5 +193,6 @@ class PipelineTracker(BasePipelineWorkflow):
 
     def run_main(self):
         """Run the tracker workflow."""
-        output: ExecutorResult = super().run_main()
-        self._update_status_file(list(output.successes.values()))
+        output: ExecutorResult | None = super().run_main()
+        if isinstance(output, ExecutorResult):
+            self._update_status_file(list(output._successes.values()))

@@ -18,7 +18,6 @@ from nipoppy.logger import get_logger
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import TEMPLATE_REPLACE_PATTERN
 from nipoppy.workflows.base import _run_command
-from nipoppy.workflows.local_executor import LocalExecutor
 from nipoppy.workflows.pipeline import BasePipelineWorkflow
 from nipoppy.workflows.services.boutiques import (
     BoshRunnerCallable,
@@ -44,15 +43,15 @@ class Runner(BasePipelineWorkflow, ABC):
     ):
         super().__init__(
             *args,
-            executor=LocalExecutor(
-                work_fn=lambda item: self.run_single(
+            _local_executor_kwargs={
+                "work_fn": lambda item: self.run_single(
                     item.participant_id, item.session_id
                 ),
-                error_message_builder=lambda item: (
+                "error_message_builder": lambda item: (
                     f"Error running {self.pipeline_name} {self.pipeline_version}"
                     f" on participant {item.participant_id}, session {item.session_id}"
                 ),
-            ),
+            },
             **kwargs,
         )
         self.subcommand = subcommand

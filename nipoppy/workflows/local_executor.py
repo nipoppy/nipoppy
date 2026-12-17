@@ -1,7 +1,6 @@
 """Local executor with multiprocessing support."""
 
 from collections.abc import Callable, Sequence
-from typing import Generic
 
 import rich.progress
 
@@ -63,7 +62,7 @@ def _check_n_jobs(n_jobs: int) -> None:
         )
 
 
-class LocalExecutor(Executor, Generic[ResultT]):
+class LocalExecutor(Executor[ResultT]):
     """Executor for iterating a function over a sequence of input arguments."""
 
     def __init__(
@@ -107,8 +106,8 @@ class LocalExecutor(Executor, Generic[ResultT]):
 
         return ExecutorResult(
             return_code=_get_return_code(n_success, n_total),
-            successes=successes,
-            failures=failures,
+            _successes=successes,
+            _failures=failures,
         )
 
     def _work_fn_wrapper(self, item: WorkItem) -> tuple[bool, ResultT | None]:

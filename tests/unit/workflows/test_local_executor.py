@@ -209,13 +209,15 @@ class TestExecute:
         mocked_get_return_code.assert_called_once_with(expected_n_success, len(items))
         assert executor_output.return_code == mocked_get_return_code.spy_return
 
-        assert len(executor_output.successes) == expected_n_success
-        assert len(executor_output.failures) == len(items) - expected_n_success
-        assert (set(executor_output.successes) | set(executor_output.failures)) == set(
-            items
+        assert len(executor_output._successes) == expected_n_success
+        assert len(executor_output._failures) == len(items) - expected_n_success
+        assert (
+            set(executor_output._successes) | set(executor_output._failures)
+        ) == set(items)
+        assert all(
+            result == "SUCCESS" for result in executor_output._successes.values()
         )
-        assert all(result == "SUCCESS" for result in executor_output.successes.values())
-        assert all(result is None for result in executor_output.failures.values())
+        assert all(result is None for result in executor_output._failures.values())
 
 
 class TestWorkFnWrapper:

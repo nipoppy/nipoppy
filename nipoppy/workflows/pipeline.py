@@ -129,7 +129,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         dpath_root: StrOrPathLike,
         name: str,
         pipeline_name: str,
-        executor: Executor,
+        _local_executor_kwargs: dict,
         pipeline_version: str | None = None,
         pipeline_step: str | None = None,
         participant_id: str = None,
@@ -149,7 +149,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             )
 
         self.pipeline_name = pipeline_name
-        self.executor = executor
         self.pipeline_version = pipeline_version
         self.pipeline_step = pipeline_step
         self.participant_id = check_participant_id(participant_id)
@@ -157,6 +156,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         self.use_subcohort = use_subcohort
         self.hpc = hpc
         self.write_subcohort = write_subcohort
+        self._local_executor_kwargs = _local_executor_kwargs
 
         super().__init__(
             dpath_root=dpath_root,
@@ -178,6 +178,10 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             from nipoppy.workflows.hpc_executor import HPCExecutor
 
             self.executor = HPCExecutor(self, hpc_cluster=hpc)
+        elif write_subcohort is None:
+            from nipoppy.workflows.local_executor import LocalExecutor
+
+            self.executor = LocalExecutor(**_local_executor_kwargs)
 
     @cached_property
     def dpaths_to_check(self) -> list[Path]:
@@ -605,14 +609,9 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
     ) -> ExecutorResult | None:
         """Handle the execution strategy based on the workflow configuration."""
         if self.write_subcohort is not None:
-            self._write_subcohort_to_file(participants_sessions)
-        elif self.executor is not None:
-            self._run_with_executor(participants_sessions)
+            return self._write_subcohort_to_file(participants_sessions)
         else:
-            # TODO: replace with LocalExecutor (nipoppy/nipoppy#1224) and make
-            # `self.executor` required
-            return self._run_locally(participants_sessions)
-        return None
+            return self._run_with_executor(participants_sessions)
 
     def _check_filter_args_compatibility(self):
         """Warn if participant/session ID filters cannot be applied."""
@@ -689,7 +688,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             f"{self.study.layout.fpath_curation_status}"
         )
 
-    def _run_with_executor(self, participants_sessions: list) -> None:
+    def _run_with_executor(self, participants_sessions: list) -> ExecutorResult | None:
         """Run pipeline with the executor and collect results."""
         if len(participants_sessions) == 0:
             self._warn_no_participants_sessions()
@@ -703,15 +702,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         self.n_total += result.n_total
         self.return_code = result.return_code
 
-    def _run_locally(self, participants_sessions: list) -> ExecutorResult:
-        """Run locally."""
-        executor_result = self.executor.execute(
-            [WorkItem(p, s) for p, s in participants_sessions],
-        )
-        self.return_code = executor_result.return_code
-        self.n_success += len(executor_result.successes)
-        self.n_total += len(executor_result.successes) + len(executor_result.failures)
-        return executor_result
+        return result
 
     def _log_summary_message(self):
         """Log a summary message."""
@@ -745,14 +736,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
     ):
         """
         Return the participant-session pairs to run.
-
-        This is an abstract method that should be defined explicitly in subclasses.
-        """
-
-    @abstractmethod
-    def run_single(self, participant_id: str | None, session_id: str | None):
-        """
-        Run on a single participant/session.
 
         This is an abstract method that should be defined explicitly in subclasses.
         """

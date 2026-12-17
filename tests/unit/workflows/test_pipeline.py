@@ -58,10 +58,15 @@ class PipelineWorkflow(BasePipelineWorkflow):
     """Dummy pipeline workflow for testing."""
 
     def __init__(self, *args, **kwargs):
-        executor = LocalExecutor(
-            lambda item: self.run_single(*item), lambda item: "Error"
+        super().__init__(
+            *args,
+            _local_executor_kwargs={
+                "work_fn": lambda item: self.run_single(*item),
+                "error_message_builder": lambda item: "Error",
+            },
+            name="test",
+            **kwargs,
         )
-        super().__init__(*args, executor=executor, name="test", **kwargs)
 
     def get_participants_sessions_to_run(
         self, participant_id: str | None, session_id: str | None
@@ -1025,15 +1030,12 @@ def test_run_main_use_subcohort(
         "get_participants_sessions_to_run",
         return_value=original_participants_sessions_to_run,
     )
-    mocked_execute = mocker.spy(workflow.executor, "execute")
+    spy_handle_execution_strategy = mocker.spy(workflow, "_handle_execution_strategy")
 
     workflow.run_main()
 
-    mocked_execute.assert_called_once_with(
-        [
-            WorkItem(participant_id, session_id)
-            for participant_id, session_id in final_participants_sessions_to_run
-        ]
+    spy_handle_execution_strategy.assert_called_once_with(
+        final_participants_sessions_to_run
     )
 
 
@@ -1110,9 +1112,9 @@ class TestInitExecutor:
         assert workflow.executor.workflow is workflow
         assert workflow.executor.hpc_cluster == "slurm"
 
-    def test_default_is_none(self, workflow: PipelineWorkflow):
+    def test_default_is_local(self, workflow: PipelineWorkflow):
         """Test that no executor is set when hpc is not given."""
-        assert workflow.executor is None
+        assert isinstance(workflow.executor, LocalExecutor)
 
 
 class TestHandleExecutionStrategy:
@@ -1122,12 +1124,10 @@ class TestHandleExecutionStrategy:
         """Test that work items are passed to the executor, not run locally."""
         workflow.executor = DummyExecutor()
         spy_execute = mocker.spy(workflow.executor, "execute")
-        mocked_run_locally = mocker.patch.object(workflow, "_run_locally")
         participants_sessions = [("01", "1"), ("02", "2")]
 
         workflow._handle_execution_strategy(participants_sessions)
 
-        mocked_run_locally.assert_not_called()
         spy_execute.assert_called_once_with([WorkItem("01", "1"), WorkItem("02", "2")])
 
     def test_write_subcohort_over_executor(
@@ -1228,23 +1228,6 @@ class TestLogSummaryMessage:
 
         assert caplog.text == ""
         assert workflow.return_code == ReturnCode.SUCCESS
-
-    @pytest.mark.no_xdist
-    def test_no_participants_warning(
-        self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture
-    ):
-        """Test that no participants logs a warning and sets the return code."""
-        workflow.n_success = 0
-        workflow.n_total = 0
-        workflow._log_summary_message()
-        assert any(
-            record.levelname == "WARNING"
-            and "No participants or sessions to run" in record.message
-            for record in caplog.records
-        ), "Wrong log message or level"
-        assert workflow.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, (
-            "Wrong return code"
-        )
 
     @pytest.mark.no_xdist
     def test_write_subcohort(
@@ -1388,25 +1371,3 @@ def test_generate_fpath_log(
         fpath_log
         == workflow.study.layout.dpath_logs / f"{expected_stem}-20240404_1234.log"
     )
-
-
-@pytest.mark.parametrize("expected_return_code", [0, 1, 2])
-def test_run_locally(
-    expected_return_code, workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
-):
-    mocked_execute = mocker.patch.object(workflow.executor, "execute")
-    mocked_execute.return_value = ExecutorResult(
-        return_code=expected_return_code,
-        successes={WorkItem("01", "1"): None, WorkItem("02", "1"): None},
-        failures={WorkItem("01", "2"): None},
-    )
-
-    output = workflow._run_locally([("01", "1"), ("01", "2"), ("02", "1")])
-    assert output is mocked_execute.return_value
-    mocked_execute.assert_called_once_with(
-        [WorkItem("01", "1"), WorkItem("01", "2"), WorkItem("02", "1")]
-    )
-
-    assert workflow.return_code == expected_return_code
-    assert workflow.n_success == 2
-    assert workflow.n_total == 3

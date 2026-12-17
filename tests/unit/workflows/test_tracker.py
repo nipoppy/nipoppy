@@ -355,10 +355,10 @@ def test_update_status_file(
 
 def test_run_main(tracker: PipelineTracker, mocker: pytest_mock.MockFixture):
     mocked_update_status_file = mocker.patch.object(tracker, "_update_status_file")
+
     tracker.run_main()
 
     assert tracker.return_code == ReturnCode.SUCCESS
-
     mocked_update_status_file.assert_called_once()
     records = mocked_update_status_file.call_args.args[0]
     assert sorted(
