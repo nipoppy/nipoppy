@@ -65,6 +65,9 @@ from nipoppy.workflows.executor import Executor, ExecutorResult, WorkItem
 if TYPE_CHECKING:
     import bids
 
+    from nipoppy.workflows.local_executor import LocalExecutor
+
+
 logger = get_logger()
 
 
@@ -129,7 +132,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         dpath_root: StrOrPathLike,
         name: str,
         pipeline_name: str,
-        _local_executor_kwargs: dict,
         pipeline_version: str | None = None,
         pipeline_step: str | None = None,
         participant_id: str = None,
@@ -156,7 +158,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         self.use_subcohort = use_subcohort
         self.hpc = hpc
         self.write_subcohort = write_subcohort
-        self._local_executor_kwargs = _local_executor_kwargs
 
         super().__init__(
             dpath_root=dpath_root,
@@ -172,16 +173,24 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         self.n_success = 0
         self.n_total = 0
 
-        self.executor: Executor | None = None
-        if hpc is not None:
+    @cached_property
+    def executor(self) -> Executor | None:
+        """Return an executor for the workflow."""
+        if self.write_subcohort is not None:
+            return None
+        elif self.hpc is not None:
             # Lazy import: keeps HPC dependencies out of local runs
             from nipoppy.workflows.hpc_executor import HPCExecutor
 
-            self.executor = HPCExecutor(self, hpc_cluster=hpc)
-        elif write_subcohort is None:
-            from nipoppy.workflows.local_executor import LocalExecutor
+            return HPCExecutor(self, hpc_cluster=self.hpc)
 
-            self.executor = LocalExecutor(**_local_executor_kwargs)
+        return self._build_local_executor()
+
+    @abstractmethod
+    def _build_local_executor(self) -> LocalExecutor:
+        raise NotImplementedError(
+            "_build_local_executor must be implemented in subclasses"
+        )
 
     @cached_property
     def dpaths_to_check(self) -> list[Path]:

@@ -3,6 +3,9 @@
 import tarfile
 from collections.abc import Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from typing_extensions import override
 
 from nipoppy.config.pipeline_step import AnalysisLevelType
 from nipoppy.config.tracker import TrackerConfig
@@ -11,6 +14,10 @@ from nipoppy.exceptions import NipoppyError
 from nipoppy.logger import get_logger
 from nipoppy.tabular.processing_status import ProcessingStatusTable
 from nipoppy.workflows.pipeline import BasePipelineWorkflow
+
+if TYPE_CHECKING:
+    from nipoppy.workflows.local_executor import LocalExecutor
+
 
 logger = get_logger()
 
@@ -35,21 +42,6 @@ class PipelineTracker(BasePipelineWorkflow):
             dpath_root=dpath_root,
             name="track_processing",
             pipeline_name=pipeline_name,
-            _local_executor_kwargs={
-                "work_fn": lambda item: self._track(
-                    item.participant_id, item.session_id
-                ),
-                "error_message_builder": lambda item: (
-                    f"Error tracking {self.pipeline_name} {self.pipeline_version}"
-                    f" for participant {item.participant_id}, session {item.session_id}"
-                ),
-                "on_complete": lambda result: self._update_status_file(
-                    list(result._successes.values())
-                ),
-                "n_jobs": n_jobs,
-                "progress_bar_description": "Tracking...",
-                "show_progress": True,
-            },
             pipeline_version=pipeline_version,
             pipeline_step=pipeline_step,
             participant_id=participant_id,
@@ -60,7 +52,25 @@ class PipelineTracker(BasePipelineWorkflow):
             _skip_logfile=True,
         )
 
-        self.n_jobs = n_jobs  # for __str__
+        self.n_jobs = n_jobs
+
+    @override
+    def _build_local_executor(self) -> LocalExecutor:
+        from nipoppy.workflows.local_executor import LocalExecutor
+
+        return LocalExecutor(
+            work_fn=lambda item: self._track(item.participant_id, item.session_id),
+            error_message_builder=lambda item: (
+                f"Error tracking {self.pipeline_name} {self.pipeline_version}"
+                f" for participant {item.participant_id}, session {item.session_id}"
+            ),
+            on_complete=lambda result: self._update_status_file(
+                list(result._successes.values())
+            ),
+            n_jobs=self.n_jobs,
+            progress_bar_description="Tracking...",
+            show_progress=True,
+        )
 
     def run_setup(self):
         """Load/initialize the processing status file."""

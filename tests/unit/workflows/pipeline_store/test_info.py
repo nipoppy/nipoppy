@@ -156,10 +156,10 @@ def test_run_variables_not_set(
     "method,args",
     [
         ("get_participants_sessions_to_run", (None, None)),
-        ("_run_with_executor", (None, None)),
+        ("_build_local_executor", ()),
     ],
 )
 def test_loop_methods_not_implemented(workflow: PipelineInfoWorkflow, method, args):
     """Test that the unused participant/session loop methods raise."""
-    with pytest.raises(NotImplementedError, match="no participant and session loop"):
-        workflow.get_participants_sessions_to_run(None, None)
+    with pytest.raises(NotImplementedError):
+        getattr(workflow, method)(*args)

@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 import pytest_mock
 from fids import fids
+from typing_extensions import override
 
 from nipoppy.config.boutiques import BoutiquesConfig
 from nipoppy.config.pipeline import (
@@ -60,12 +61,15 @@ class PipelineWorkflow(BasePipelineWorkflow):
     def __init__(self, *args, **kwargs):
         super().__init__(
             *args,
-            _local_executor_kwargs={
-                "work_fn": lambda item: self.run_single(*item),
-                "error_message_builder": lambda item: "Error",
-            },
             name="test",
             **kwargs,
+        )
+
+    @override
+    def _build_local_executor(self) -> LocalExecutor:
+        return LocalExecutor(
+            work_fn=lambda item: self.run_single(*item),
+            error_message_builder=lambda item: "Error",
         )
 
     def get_participants_sessions_to_run(

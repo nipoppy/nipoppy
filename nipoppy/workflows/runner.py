@@ -6,9 +6,10 @@ import shlex
 from abc import ABC, abstractmethod
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from boutiques import bosh
+from typing_extensions import override
 
 from nipoppy.config.boutiques import BoutiquesConfig
 from nipoppy.config.container import ContainerConfig
@@ -24,6 +25,9 @@ from nipoppy.workflows.services.boutiques import (
     run_bosh_launch,
     run_bosh_simulate,
 )
+
+if TYPE_CHECKING:
+    from nipoppy.workflows.local_executor import LocalExecutor
 
 logger = get_logger()
 
@@ -41,22 +45,22 @@ class Runner(BasePipelineWorkflow, ABC):
         *args,
         **kwargs,
     ):
-        super().__init__(
-            *args,
-            _local_executor_kwargs={
-                "work_fn": lambda item: self.run_single(
-                    item.participant_id, item.session_id
-                ),
-                "error_message_builder": lambda item: (
-                    f"Error running {self.pipeline_name} {self.pipeline_version}"
-                    f" on participant {item.participant_id}, session {item.session_id}"
-                ),
-            },
-            **kwargs,
-        )
+        super().__init__(*args, **kwargs)
         self.subcommand = subcommand
         self.simulate = simulate
         self.keep_workdir = keep_workdir
+
+    @override
+    def _build_local_executor(self) -> LocalExecutor:
+        from nipoppy.workflows.local_executor import LocalExecutor
+
+        return LocalExecutor(
+            work_fn=lambda item: self.run_single(item.participant_id, item.session_id),
+            error_message_builder=lambda item: (
+                f"Error running {self.pipeline_name} {self.pipeline_version}"
+                f" on participant {item.participant_id}, session {item.session_id}"
+            ),
+        )
 
     def run_setup(self):
         """Run pipeline setup and validate the pipeline bundle."""

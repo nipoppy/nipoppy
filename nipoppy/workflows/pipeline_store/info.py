@@ -31,14 +31,6 @@ class PipelineInfoWorkflow(BasePipelineWorkflow):
             verbose=verbose,
             dry_run=dry_run,
             _skip_logfile=True,
-            _local_executor_kwargs={
-                "work_fn": lambda item: NotImplementedError(
-                    "Pipeline info command has no participant and session loop"
-                ),
-                "error_message_builder": lambda item: NotImplementedError(
-                    "Pipeline info command has no participant and session loop"
-                ),
-            },
         )
 
     def run_setup(self):
@@ -86,8 +78,14 @@ class PipelineInfoWorkflow(BasePipelineWorkflow):
                     full_path = self._shorten_path(self.dpath_pipeline_bundle / fpath)
                     logger.info(f"- {label}: {full_path}")
 
+    @override
     def get_participants_sessions_to_run(self, participant_id, session_id):
         """Not used."""
         raise NotImplementedError(
             "Pipeline info command has no participant and session loop"
         )
+
+    @override
+    def _build_local_executor(self):
+        """Not used."""
+        raise NotImplementedError("Pipeline info command does not use a local executor")
