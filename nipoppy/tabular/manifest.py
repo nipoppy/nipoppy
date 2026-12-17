@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pandas as pd
+import ast
+
 from pydantic import ConfigDict, Field, model_validator
 from typing_extensions import Self
 
@@ -41,10 +42,10 @@ class ManifestModel(BaseTabularModel):
         datatype = data.get(Manifest.col_datatype)
         if datatype is not None and not isinstance(datatype, list):
             try:
-                data[Manifest.col_datatype] = pd.eval(datatype, engine="python")
+                data[Manifest.col_datatype] = ast.literal_eval(datatype)
             except Exception as e:
                 raise TabularError(
-                    f"Invalid datatype: {datatype} ({type(datatype)}))"
+                    f"Invalid datatype: {datatype} ({type(datatype)})"
                     ". Must be a list, a string representation of a list"
                     ", or left empty"
                 ) from e

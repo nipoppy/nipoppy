@@ -45,6 +45,7 @@ def test_load_keep_extra_cols():
         (DPATH_TEST_DATA / "manifest_invalid4.tsv", False),
         (DPATH_TEST_DATA / "manifest_invalid5.tsv", False),
         (DPATH_TEST_DATA / "manifest_invalid6.tsv", False),
+        (DPATH_TEST_DATA / "manifest_invalid7.tsv", False),  # datatype = ["an" + "at"]
     ],
 )
 def test_validate(fpath, is_valid):
@@ -74,19 +75,30 @@ def test_validate_sessions_visits(session_ids, visit_ids, is_valid):
 
 
 @pytest.mark.parametrize(
-    "fpath",
+    "fpath,expected_datatype_list",
     [
-        DPATH_TEST_DATA / "manifest1.tsv",
-        DPATH_TEST_DATA / "manifest2.tsv",
-        DPATH_TEST_DATA / "manifest3.tsv",
-        DPATH_TEST_DATA / "manifest4.tsv",
+        (
+            DPATH_TEST_DATA / "manifest1.tsv",
+            [["anat"], ["anat"], ["anat", "dwi"], ["anat", "dwi"]],
+        ),
+        (
+            DPATH_TEST_DATA / "manifest2.tsv",
+            [["anat"], None, ["anat"], []],
+        ),
+        (
+            DPATH_TEST_DATA / "manifest3.tsv",
+            [["anat"], None, ["anat"], []],
+        ),
+        (
+            DPATH_TEST_DATA / "manifest4.tsv",
+            [["anat"], ["anat"], ["anat", "dwi"], ["anat", "dwi"]],
+        ),
     ],
 )
-@pytest.mark.parametrize("numexpr_installed", [True, False])
-def test_validate_works_with_numexpr(fpath, mocker, numexpr_installed):
-    mocker.patch("pandas.core.computation.check.NUMEXPR_INSTALLED", numexpr_installed)
-    mocker.patch("pandas.core.computation.expressions.USE_NUMEXPR", numexpr_installed)
-    assert isinstance(Manifest.load(fpath).validate(), Manifest)
+def test_validate_parses_datatype(fpath, expected_datatype_list):
+    assert (
+        Manifest.load(fpath)[Manifest.col_datatype].to_list() == expected_datatype_list
+    )
 
 
 @pytest.mark.parametrize(
