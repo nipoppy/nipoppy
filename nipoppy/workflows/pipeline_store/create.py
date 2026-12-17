@@ -34,9 +34,7 @@ def _get_hpc_updates_from_descriptor(
     descriptor: dict,
 ) -> list[tuple[list[str], str]]:
     """Build JSON5 updates for ``hpc.json5`` from ``suggested-resources``."""
-    suggested_resources = descriptor.get("suggested-resources")
-    if not suggested_resources:
-        return []
+    suggested_resources = descriptor.get("suggested-resources", {})
 
     updates: list[tuple[list[str], str]] = []
 
