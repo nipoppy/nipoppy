@@ -45,6 +45,7 @@ def test_load_keep_extra_cols():
         (DPATH_TEST_DATA / "manifest_invalid4.tsv", False),
         (DPATH_TEST_DATA / "manifest_invalid5.tsv", False),
         (DPATH_TEST_DATA / "manifest_invalid6.tsv", False),
+        (DPATH_TEST_DATA / "manifest_invalid7.tsv", False),  # datatype = ["an" + "at"]
     ],
 )
 def test_validate(fpath, is_valid):
@@ -71,6 +72,12 @@ def test_validate_sessions_visits(session_ids, visit_ids, is_valid):
     )
     with pytest.raises(TabularError) if not is_valid else nullcontext():
         assert isinstance(Manifest.validate(manifest), Manifest)
+
+
+def test_validate_parses_datatype():
+    manifest = Manifest.load(DPATH_TEST_DATA / "manifest1.tsv")
+    datatypes = manifest[Manifest.col_datatype].to_list()
+    assert datatypes == [["anat"], ["anat"], ["anat", "dwi"], ["anat", "dwi"]]
 
 
 @pytest.mark.parametrize(

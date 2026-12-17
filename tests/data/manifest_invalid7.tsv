@@ -1,0 +1,3 @@
+participant_id	visit_id	session_id	datatype
+01	BL	BL	['anat']
+01	M12	M12	['an' + 'at']

@@ -317,6 +317,21 @@
         "test",
         "bug"
       ]
+    },
+    {
+      "login": "blackpearl006",
+      "name": "Ninad Aithal",
+      "avatar_url": "https://avatars.githubusercontent.com/u/80585148?v=4",
+      "profile": "https://app.onlinedegree.iitm.ac.in/student/21F1006030",
+      "contributions": [
+        "code",
+        "bug",
+        "doc",
+        "ideas",
+        "maintenance",
+        "review",
+        "test"
+      ]
     }
   ],
   "commitType": "docs",
