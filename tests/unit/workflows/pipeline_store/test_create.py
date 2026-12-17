@@ -5,11 +5,11 @@ from pathlib import Path
 import pytest
 import pytest_mock
 
+import nipoppy.workflows.pipeline_store.create
 from nipoppy.env import PROGRAM_VERSION, PipelineTypeEnum
 from nipoppy.exceptions import FileOperationError, WorkflowError
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import TEMPLATE_PIPELINE_PATH, load_json
-from nipoppy.workflows.pipeline_store import create
 from nipoppy.workflows.pipeline_store.create import (
     PipelineCreateWorkflow,
     _get_hpc_updates_from_descriptor,
@@ -140,7 +140,9 @@ def test_create_from_descriptor(
 ):
     """Test the behavior when the bundle is created from a descriptor."""
     source_descriptor = TEST_PIPELINE / "descriptor.json"
-    spied_get_hpc_updates = mocker.spy(create, "_get_hpc_updates_from_descriptor")
+    spied_get_hpc_updates = mocker.spy(
+        nipoppy.workflows.pipeline_store.create, "_get_hpc_updates_from_descriptor"
+    )
 
     workflow.source_descriptor = source_descriptor
     workflow.run_main()
@@ -204,7 +206,7 @@ def test_seconds_to_hms(seconds: float, expected: str):
 @pytest.mark.parametrize(
     "descriptor,expected_updates",
     [
-        (
+        pytest.param(
             {
                 "suggested-resources": {
                     "cpu-cores": 20,
@@ -219,20 +221,24 @@ def test_seconds_to_hms(seconds: float, expected: str):
                 (["CORES"], "20"),
                 (["MEMORY"], "40G"),
             ],
+            id="all_fields_with_ignored",
         ),
-        (
+        pytest.param(
             {"suggested-resources": {"ram": 4.5, "walltime-estimate": 5400}},
             [(["TIME"], "1:30:00"), (["MEMORY"], "5G")],
+            id="fractional_ram_rounded_up",
         ),
-        (
+        pytest.param(
             {"suggested-resources": {"ram": 0.5, "walltime-estimate": 0.1}},
             [(["TIME"], "0:00:01"), (["MEMORY"], "1G")],
+            id="sub_unit_ram_and_walltime_rounded_up",
         ),
-        (
+        pytest.param(
             {"suggested-resources": {"ram": 40.0, "walltime-estimate": 90000}},
             [(["TIME"], "25:00:00"), (["MEMORY"], "40G")],
+            id="float_whole_ram_and_multiday_walltime",
         ),
-        (
+        pytest.param(
             {
                 "suggested-resources": {
                     "cpu-cores": 4,
@@ -241,26 +247,32 @@ def test_seconds_to_hms(seconds: float, expected: str):
                 }
             },
             [(["CORES"], "4")],
+            id="zero_int_ram_and_walltime_skipped",
         ),
-        (
+        pytest.param(
             {"suggested-resources": {"ram": 0.0, "walltime-estimate": 0.0}},
             [],
+            id="zero_float_ram_and_walltime_skipped",
         ),
-        (
+        pytest.param(
             {"suggested-resources": {"cpu-cores": 8}},
             [(["CORES"], "8")],
+            id="only_cpu_cores",
         ),
-        (
+        pytest.param(
             {"suggested-resources": {"nodes": 2, "disk-space": 50}},
             [],
+            id="only_ignored_fields",
         ),
-        (
+        pytest.param(
             {"suggested-resources": {}},
             [],
+            id="empty_suggested_resources",
         ),
-        (
+        pytest.param(
             {},
             [],
+            id="missing_suggested_resources",
         ),
     ],
 )
