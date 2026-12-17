@@ -86,7 +86,7 @@ class InitWorkflow(BaseDatasetWorkflow):
         Copy HPC config files.
         """
         if self._telemetry is not None:
-            self._telemetry.record_location_async()
+            self._telemetry.record_location_async(dry_run=self.dry_run)
 
         if self.bids_source is None:
             fileops.copy(

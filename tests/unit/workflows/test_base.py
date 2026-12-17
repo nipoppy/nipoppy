@@ -16,6 +16,7 @@ from nipoppy.workflows.base import (
     _log_command,
     _run_command,
 )
+from nipoppy.workflows.services.telemetry import _TelemetryHandler
 from nipoppy.zenodo_api import ZenodoAPIError
 
 
@@ -229,6 +230,42 @@ class TestRun:
             workflow.run()
 
         assert workflow.return_code == self.MyCustomException.code
+
+    @pytest.mark.parametrize("dry_run", [True, False])
+    def test_run_records_telemetry(
+        self, workflow: BaseWorkflow, mocker: pytest_mock.MockerFixture, dry_run: bool
+    ):
+        """Test that run() records the command with the dry run flag."""
+        handler = mocker.create_autospec(_TelemetryHandler, instance=True)
+        mocker.patch(
+            "nipoppy.workflows.base.get_telemetry_handler", return_value=handler
+        )
+        workflow.dry_run = dry_run
+
+        workflow.run()
+
+        handler.record_command_completion.assert_called_once_with(
+            workflow.name, workflow.return_code, dry_run=dry_run
+        )
+
+    @pytest.mark.parametrize("dry_run", [True, False])
+    def test_run_records_telemetry_on_failure(
+        self, workflow: BaseWorkflow, mocker: pytest_mock.MockerFixture, dry_run: bool
+    ):
+        """Test that a failed run() records its return code with the dry run flag."""
+        handler = mocker.create_autospec(_TelemetryHandler, instance=True)
+        mocker.patch(
+            "nipoppy.workflows.base.get_telemetry_handler", return_value=handler
+        )
+        mocker.patch.object(workflow, "run_main", side_effect=self.MyCustomException)
+        workflow.dry_run = dry_run
+
+        with pytest.raises(self.MyCustomException):
+            workflow.run()
+
+        handler.record_command_completion.assert_called_once_with(
+            workflow.name, workflow.return_code, dry_run=dry_run
+        )
 
 
 class TestRunAndExit:
