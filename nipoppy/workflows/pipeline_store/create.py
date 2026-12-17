@@ -19,8 +19,8 @@ from nipoppy.workflows.base import BaseWorkflow
 logger = get_logger()
 
 
-def _format_walltime(seconds: float) -> str:
-    """Format a walltime duration in seconds as ``H:MM:SS``.
+def _seconds_to_hms(seconds: float) -> str:
+    """Convert a duration in seconds to an ``H:MM:SS`` string.
 
     Fractional seconds are rounded up to the nearest whole second.
     """
@@ -42,7 +42,7 @@ def _get_hpc_updates_from_descriptor(
 
     walltime = suggested_resources.get("walltime-estimate")
     if walltime is not None and walltime > 0:
-        updates.append((["TIME"], _format_walltime(walltime)))
+        updates.append((["TIME"], _seconds_to_hms(walltime)))
 
     cpu_cores = suggested_resources.get("cpu-cores")
     if cpu_cores is not None and cpu_cores > 0:
