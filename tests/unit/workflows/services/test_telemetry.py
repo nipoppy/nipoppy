@@ -49,11 +49,11 @@ def _reset_telemetry_singleton():
     telemetry_module._telemetry_handler = None
 
 
-@pytest.fixture()
+@pytest.fixture(autouse=True)
 def _offline_handler(mocker: pytest_mock.MockerFixture):
-    """Make the singleton's handler use an in-memory reader instead of the network."""
+    """Make every handler use an in-memory reader instead of the network."""
     mocker.patch.object(
-        _TelemetryHandler, "build_default_reader", side_effect=InMemoryMetricReader
+        _TelemetryHandler, "build_reader", side_effect=InMemoryMetricReader
     )
 
 
@@ -97,31 +97,28 @@ class TestInitialize:
 
     def test_provider_does_not_register_its_own_atexit(self):
         """Telemetry is flushed once at exit, by _TelemetryHandler only."""
-        handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
+        handler = _TelemetryHandler()
         handler.initialize()
         assert handler.provider._atexit_handler is None
 
     def test_initialize_is_idempotent(self):
         """Running setup twice is safe."""
-        handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
+        handler = _TelemetryHandler()
         assert handler.initialize() is True
+        provider = handler.provider
         assert handler.initialize() is True
+        assert handler.provider is provider
 
     @pytest.mark.parametrize(
-        "handler_kwargs,failing_method",
-        [
-            ({}, "build_default_reader"),
-            ({"metric_reader": InMemoryMetricReader()}, "create_metric_instruments"),
-        ],
+        "failing_method", ["build_reader", "create_metric_instruments"]
     )
     def test_initialize_cleans_up_when_setup_fails(
         self,
         mocker: pytest_mock.MockerFixture,
-        handler_kwargs,
         failing_method,
     ):
         """If setup fails, no error is raised and telemetry stays off."""
-        handler = _TelemetryHandler(**handler_kwargs)
+        handler = _TelemetryHandler()
         mocker.patch.object(handler, failing_method, side_effect=RuntimeError("boom"))
 
         assert handler.initialize() is False
@@ -130,8 +127,12 @@ class TestInitialize:
         assert handler.metrics is None
 
 
-class TestBuildDefaultReader:
+class TestBuildReader:
     """Where metrics are sent, and how often."""
+
+    @pytest.fixture()
+    def _offline_handler(self):
+        """Override the module-level autouse fixture to use the real OTLP reader."""
 
     @pytest.mark.parametrize(
         "otlp_endpoint",
@@ -144,7 +145,7 @@ class TestBuildDefaultReader:
     def test_metrics_path_is_appended_exactly_once(self, otlp_endpoint):
         """A custom collector URL works with or without the /v1/metrics path."""
         handler = _TelemetryHandler(otlp_endpoint=otlp_endpoint)
-        reader = handler.build_default_reader()
+        reader = handler.build_reader()
         assert reader._exporter._endpoint == "https://collector.example.com/v1/metrics"
         reader.shutdown()
 
@@ -152,7 +153,7 @@ class TestBuildDefaultReader:
         """OTEL_EXPORTER_OTLP_ENDPOINT cannot change the collector URL."""
         monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://env.example.com")
         handler = _TelemetryHandler()
-        reader = handler.build_default_reader()
+        reader = handler.build_reader()
         assert reader._exporter._endpoint == "https://telemetry.nipoppy.org/v1/metrics"
         reader.shutdown()
 
@@ -161,7 +162,7 @@ class TestBuildDefaultReader:
         monkeypatch.setenv(
             "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE", "cumulative"
         )
-        reader = _TelemetryHandler().build_default_reader()
+        reader = _TelemetryHandler().build_reader()
 
         assert (
             reader._exporter._preferred_temporality[SDKCounter]
@@ -185,7 +186,7 @@ class TestBuildDefaultReader:
     def test_export_interval_is_capped_at_max(self, requested, expected):
         """The export interval cannot go above the maximum."""
         handler = _TelemetryHandler(export_interval_millis=requested)
-        reader = handler.build_default_reader()
+        reader = handler.build_reader()
         assert reader._export_interval_millis == expected
         reader.shutdown()
 
@@ -201,10 +202,13 @@ class TestCommandCompletion:
         "dry_run,expected_dry_run",
         [(True, "true"), (False, "false")],
     )
-    def test_status_mapping(self, return_code, dry_run, expected_dry_run):
+    def test_status_mapping(
+        self, mocker: pytest_mock.MockerFixture, return_code, dry_run, expected_dry_run
+    ):
         """A finished command is counted with its name, status and return code."""
         reader = InMemoryMetricReader()
-        handler = _TelemetryHandler(metric_reader=reader)
+        handler = _TelemetryHandler()
+        mocker.patch.object(handler, "build_reader", return_value=reader)
         handler.initialize()
 
         handler.record_command_completion("run", return_code, dry_run=dry_run)
@@ -221,7 +225,7 @@ class TestCommandCompletion:
         self, mocker: pytest_mock.MockerFixture
     ):
         """A failure while counting a command does not reach the user."""
-        handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
+        handler = _TelemetryHandler()
         handler.initialize()
         mocked_add = mocker.patch.object(
             handler.metrics.commands_completed,
@@ -245,7 +249,8 @@ class TestLocation:
     ):
         """The country from the lookup is recorded."""
         reader = InMemoryMetricReader()
-        handler = _TelemetryHandler(metric_reader=reader)
+        handler = _TelemetryHandler()
+        mocker.patch.object(handler, "build_reader", return_value=reader)
         handler.initialize()
 
         mocked_get_user_country = mocker.patch(
@@ -265,7 +270,8 @@ class TestLocation:
     def test_does_not_raise_when_lookup_fails(self, mocker: pytest_mock.MockerFixture):
         """If the lookup fails, nothing is recorded and no error is raised."""
         reader = InMemoryMetricReader()
-        handler = _TelemetryHandler(metric_reader=reader)
+        handler = _TelemetryHandler()
+        mocker.patch.object(handler, "build_reader", return_value=reader)
         handler.initialize()
 
         mocked_get_user_country = mocker.patch(
@@ -282,7 +288,7 @@ class TestLocation:
         self, mocker: pytest_mock.MockerFixture
     ):
         """The call returns while the lookup is still running."""
-        handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
+        handler = _TelemetryHandler()
         handler.initialize()
 
         # Keeps the fake lookup running until the test releases it.
@@ -318,7 +324,7 @@ class TestShutdown:
 
     def test_shutdown_flushes_provider(self, mocker):
         """Shutdown sends pending metrics and turns telemetry off."""
-        handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
+        handler = _TelemetryHandler()
         handler.initialize()
         spy = mocker.spy(handler.provider, "shutdown")
 
@@ -330,16 +336,19 @@ class TestShutdown:
 
     def test_initialize_returns_false_after_shutdown(self):
         """Telemetry cannot be set up again after shutdown."""
-        handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
+        handler = _TelemetryHandler()
         handler.initialize()
         handler.shutdown()
 
         assert handler.initialize() is False
 
-    def test_recording_after_shutdown_is_a_no_op(self):
+    def test_recording_after_shutdown_is_a_no_op(
+        self, mocker: pytest_mock.MockerFixture
+    ):
         """Nothing is recorded after shutdown."""
         reader = InMemoryMetricReader()
-        handler = _TelemetryHandler(metric_reader=reader)
+        handler = _TelemetryHandler()
+        mocker.patch.object(handler, "build_reader", return_value=reader)
         handler.initialize()
         handler.shutdown()
 
@@ -351,7 +360,7 @@ class TestShutdown:
 
     def test_shutdown_is_idempotent(self, mocker):
         """Running shutdown twice closes the provider only once."""
-        handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
+        handler = _TelemetryHandler()
         handler.initialize()
         spy = mocker.spy(handler.provider, "shutdown")
 
@@ -372,7 +381,7 @@ class TestSigtermHandler:
         original_handler = mocker.Mock()
         signal.signal(signal.SIGTERM, original_handler)
 
-        handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
+        handler = _TelemetryHandler()
         handler.initialize()
         spy_shutdown = mocker.spy(handler, "shutdown")
 
@@ -386,7 +395,7 @@ class TestSigtermHandler:
         """SIGTERM flushes telemetry, then exits if there is no previous handler."""
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
-        handler = _TelemetryHandler(metric_reader=InMemoryMetricReader())
+        handler = _TelemetryHandler()
         handler.initialize()
         spy_shutdown = mocker.spy(handler, "shutdown")
         mock_exit = mocker.patch("nipoppy.workflows.services.telemetry.sys.exit")
@@ -398,7 +407,6 @@ class TestSigtermHandler:
         mock_exit.assert_called_once_with(0)
 
 
-@pytest.mark.usefixtures("_offline_handler")
 class TestGetTelemetryHandler:
     """The shared telemetry handler for the whole process."""
 
