@@ -151,7 +151,6 @@ class PipelineCreateWorkflow(BaseWorkflow):
             dry_run=self.dry_run,
         )
 
-        # Populate config.json and hpc.json5 using descriptor information
         if source_descriptor is not None:
             descriptor = load_json(source_descriptor)
             updates = [
@@ -172,8 +171,7 @@ class PipelineCreateWorkflow(BaseWorkflow):
 
             if not self.dry_run:
                 update_json5_file(dest_pipeline_config_path, updates)
-                if hpc_updates:
-                    update_json5_file(hpc_config_path, hpc_updates)
+                update_json5_file(hpc_config_path, hpc_updates)
 
         # Only PROCESSING pipelines have a tracker.json file
         if self.type_ == PipelineTypeEnum.PROCESSING:
