@@ -319,6 +319,27 @@ def test_check_pipeline_files_logging(
     assert all([record.levelno == log_level for record in caplog.records])
 
 
+@pytest.mark.no_xdist
+def test_check_pipeline_files_logging_pybids_ignore_file(
+    valid_config_data,
+    caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level(logging.DEBUG)
+
+    pipeline_config = ProcessingPipelineConfig(
+        **valid_config_data,
+        STEPS=[{"PYBIDS_IGNORE_FILE": "pybids_ignore-valid.json5"}],
+        PIPELINE_TYPE=PipelineTypeEnum.PROCESSING,
+    )
+    _check_pipeline_files(pipeline_config, DPATH_TEST_DATA)
+
+    assert all(isinstance(record.msg, str) for record in caplog.records)
+    assert (
+        "\tChecking PyBIDS ignore patterns file: pybids_ignore-valid.json5"
+        in caplog.messages
+    )
+
+
 @pytest.mark.parametrize(
     "dpath_bundle,fpaths,valid",
     [
