@@ -11,12 +11,18 @@ on:
 env:
   PYTHON_VERSION: "3.11"
 
+permissions: {}
+
 jobs:
   sphinx:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-    - uses: actions/checkout@v7
-    - uses: astral-sh/setup-uv@v10.4.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
       with:
         python-version: ${{ env.PYTHON_VERSION }}
         activate-environment: true
@@ -39,8 +45,10 @@ jobs:
     permissions:
       contents: read
     steps:
-    - uses: actions/checkout@v7
-    - uses: astral-sh/setup-uv@v10.4.1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
       with:
         python-version: ${{ env.PYTHON_VERSION }}
         activate-environment: true
