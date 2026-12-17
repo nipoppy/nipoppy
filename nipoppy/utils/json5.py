@@ -35,7 +35,7 @@ from typing import Any, Iterable
 
 import json5
 
-from nipoppy.env import StrOrPathLike
+from nipoppy.constants import StrOrPathLike
 
 
 @dataclass

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from nipoppy.config.pipeline_step import AnalysisLevelType
 from nipoppy.config.tracker import TrackerConfig
-from nipoppy.env import EXT_TAR, StrOrPathLike
+from nipoppy.constants import EXT_TAR, StrOrPathLike
 from nipoppy.exceptions import NipoppyError
 from nipoppy.logger import get_logger
 from nipoppy.tabular.processing_status import ProcessingStatusTable
@@ -32,6 +32,7 @@ class PipelineTracker(BasePipelineWorkflow):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
     ):
         super().__init__(
             dpath_root=dpath_root,
@@ -45,6 +46,7 @@ class PipelineTracker(BasePipelineWorkflow):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
             _skip_logfile=True,
             _show_progress=True,
         )

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from nipoppy.base import Base
 from nipoppy.config.container import ContainerConfig
-from nipoppy.env import ContainerCommandEnum, StrOrPathLike
+from nipoppy.constants import ContainerCommandEnum, StrOrPathLike
 from nipoppy.exceptions import ContainerError
 from nipoppy.logger import get_logger
 from nipoppy.utils import fileops
@@ -65,10 +65,10 @@ class ContainerHandler(Base, ABC):
 
         Parameters
         ----------
-        path_src : nipoppy.env.StrOrPathLike
+        path_src : nipoppy.constants.StrOrPathLike
             Path on disk. If this is a relative path or contains symlinks,
             it will be resolved
-        path_dest : nipoppy.env.StrOrPathLike | None, optional
+        path_dest : nipoppy.constants.StrOrPathLike | None, optional
             Path inside the container (if None, will be the same as the local path),
             by default None
         mode : str, optional
@@ -184,7 +184,7 @@ class ContainerHandler(Base, ABC):
         ----------
         uri : str | None
             URI of the container image (e.g. docker://...)
-        fpath_container : nipoppy.env.StrOrPathLike | None
+        fpath_container : nipoppy.constants.StrOrPathLike | None
             Path to the container image
 
         Returns
@@ -199,7 +199,7 @@ class ContainerHandler(Base, ABC):
 
         Parameters
         ----------
-        fpath_container : nipoppy.env.StrOrPathLike
+        fpath_container : nipoppy.constants.StrOrPathLike
             Path where the container image will be saved
 
         Returns
@@ -218,7 +218,7 @@ class ContainerHandler(Base, ABC):
         ----------
         uri : str | None
             URI of the container image (e.g. docker://...)
-        fpath_container : nipoppy.env.StrOrPathLike | None
+        fpath_container : nipoppy.constants.StrOrPathLike | None
             Path where the container image should be saved
 
         Returns
@@ -243,7 +243,7 @@ class ApptainerHandler(ContainerHandler):
         ----------
         uri : str | None
             URI of the container image (e.g. docker://...) (not used)
-        fpath_container : nipoppy.env.StrOrPathLike | None
+        fpath_container : nipoppy.constants.StrOrPathLike | None
             Path to the container image
 
         Returns
@@ -260,7 +260,7 @@ class ApptainerHandler(ContainerHandler):
 
         Parameters
         ----------
-        fpath_container : nipoppy.env.StrOrPathLike
+        fpath_container : nipoppy.constants.StrOrPathLike
             Path where the container image will be saved
 
         Returns
@@ -282,7 +282,7 @@ class ApptainerHandler(ContainerHandler):
         ----------
         uri : str | None
             URI of the container image (e.g. docker://...)
-        fpath_container : nipoppy.env.StrOrPathLike | None
+        fpath_container : nipoppy.constants.StrOrPathLike | None
             Path where the container image should be saved
 
         Returns
@@ -321,7 +321,7 @@ class DockerHandler(ContainerHandler):
         ----------
         uri : str | None
             URI of the container image (e.g. docker://...)
-        fpath_container : nipoppy.env.StrOrPathLike | None
+        fpath_container : nipoppy.constants.StrOrPathLike | None
             Path to the container image (not used)
 
         Returns
@@ -342,7 +342,7 @@ class DockerHandler(ContainerHandler):
 
         Parameters
         ----------
-        fpath_container : nipoppy.env.StrOrPathLike
+        fpath_container : nipoppy.constants.StrOrPathLike
             Path where the container image will be saved
 
         Returns
@@ -361,7 +361,7 @@ class DockerHandler(ContainerHandler):
         ----------
         uri : str | None
             URI of the container image (e.g. docker://...)
-        fpath_container : nipoppy.env.StrOrPathLike | None
+        fpath_container : nipoppy.constants.StrOrPathLike | None
             Path where the container image should be saved
 
         Returns

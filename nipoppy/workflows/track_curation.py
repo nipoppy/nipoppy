@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from nipoppy.env import StrOrPathLike
+from nipoppy.constants import StrOrPathLike
 from nipoppy.logger import get_logger
 from nipoppy.tabular.curation_status import generate_curation_status_table
 from nipoppy.workflows.base import BaseDatasetWorkflow
@@ -20,6 +20,7 @@ class TrackCurationWorkflow(BaseDatasetWorkflow):
         verbose: bool = False,
         dry_run: bool = False,
         regenerate: bool | None = None,  # deprecated
+        telemetry: bool | None = None,
     ):
         """Initialize the workflow."""
         super().__init__(
@@ -28,6 +29,7 @@ class TrackCurationWorkflow(BaseDatasetWorkflow):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
         self.regenerate = regenerate  # not used but needed for __repr__ to work
 

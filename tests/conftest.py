@@ -16,12 +16,14 @@ from fids.fids import create_fake_bids_dataset
 
 from nipoppy.config.main import Config
 from nipoppy.config.schema import get_current_schema_version
-from nipoppy.env import (
+from nipoppy.constants import (
     NIPOPPY_DIR_NAME,
+    TELEMETRY_ENV_VAR,
     ConfigType,
     PipelineTypeEnum,
     StrOrPathLike,
 )
+from nipoppy.exceptions import ExecutionError
 from nipoppy.layout import DatasetLayout
 from nipoppy.logger import NipoppyLogger, get_logger
 from nipoppy.study import Study
@@ -98,6 +100,19 @@ def datetime_fixture(
     mocked_datetime.datetime.now.return_value = MOCKED_DATETIME
     mocked_datetime.datetime.today.return_value = MOCKED_DATETIME
     yield mocked_datetime
+
+
+@pytest.fixture(autouse=True)
+def disable_telemetry(
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: pytest_mock.MockerFixture,
+):
+    """Disable telemetry and interactive telemetry prompts during tests."""
+    monkeypatch.setenv(TELEMETRY_ENV_VAR, "0")
+    mocker.patch(
+        "nipoppy.console.CONSOLE_STDOUT.confirm",
+        side_effect=ExecutionError("Non-interactive terminal detected."),
+    )
 
 
 @pytest.fixture()

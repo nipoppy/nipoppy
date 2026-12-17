@@ -7,7 +7,7 @@ from rich import box
 from rich.table import Table
 
 from nipoppy.console import CONSOLE_STDOUT
-from nipoppy.env import StrOrPathLike
+from nipoppy.constants import StrOrPathLike
 from nipoppy.layout import DEFAULT_LAYOUT_INFO
 from nipoppy.logger import get_logger
 from nipoppy.tabular.processing_status import STATUS_SUCCESS
@@ -25,6 +25,7 @@ class StatusWorkflow(BaseDatasetWorkflow):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
     ):
         """Initialize the workflow."""
         super().__init__(
@@ -33,6 +34,7 @@ class StatusWorkflow(BaseDatasetWorkflow):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
             _skip_logfile=True,
         )
         self.col_pipeline = "pipeline"

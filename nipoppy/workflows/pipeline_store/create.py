@@ -5,7 +5,7 @@ from pathlib import Path
 
 import boutiques
 
-from nipoppy.env import PROGRAM_VERSION, PipelineTypeEnum
+from nipoppy.constants import PROGRAM_VERSION, PipelineTypeEnum
 from nipoppy.exceptions import FileOperationError, WorkflowError
 from nipoppy.layout import DatasetLayout
 from nipoppy.logger import get_logger
@@ -29,11 +29,13 @@ class PipelineCreateWorkflow(BaseWorkflow):
         source_descriptor: Path | None = None,
         verbose=False,
         dry_run=False,
+        telemetry: bool | None = None,
     ):
         super().__init__(
             name="pipeline_create",
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
         self.pipeline_dir = pipeline_dir
         self.type_ = type_

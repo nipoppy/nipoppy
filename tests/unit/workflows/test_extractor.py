@@ -10,7 +10,7 @@ from nipoppy.config.pipeline import (
     ExtractionPipelineStepConfig,
     PipelineInfo,
 )
-from nipoppy.env import DEFAULT_PIPELINE_STEP_NAME
+from nipoppy.constants import DEFAULT_PIPELINE_STEP_NAME
 from nipoppy.exceptions import FileOperationError
 from nipoppy.tabular.processing_status import ProcessingStatusTable
 from nipoppy.utils.bids import (

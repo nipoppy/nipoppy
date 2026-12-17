@@ -1,6 +1,6 @@
 """Workflow for pipeline list command."""
 
-from nipoppy.env import PROGRAM_NAME, PipelineTypeEnum
+from nipoppy.constants import PROGRAM_NAME, PipelineTypeEnum
 from nipoppy.logger import emphasize, get_logger
 from nipoppy.workflows.base import BaseDatasetWorkflow
 
@@ -16,6 +16,7 @@ class PipelineListWorkflow(BaseDatasetWorkflow):
         fpath_layout=None,
         verbose=False,
         dry_run=False,
+        telemetry: bool | None = None,
     ):
         super().__init__(
             dpath_root,
@@ -23,6 +24,7 @@ class PipelineListWorkflow(BaseDatasetWorkflow):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
             _skip_logfile=True,
         )
 

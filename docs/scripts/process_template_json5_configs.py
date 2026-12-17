@@ -4,7 +4,7 @@
 from pathlib import Path
 
 import nipoppy.utils.fileops
-from nipoppy.env import PROGRAM_VERSION
+from nipoppy.constants import PROGRAM_VERSION
 from nipoppy.utils.utils import FPATH_SAMPLE_CONFIG, TEMPLATE_PIPELINE_PATH
 
 DPATH_INSERTS = Path(__file__).parent.parent / "source" / "_inserts"

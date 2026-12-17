@@ -8,7 +8,7 @@ from tarfile import is_tarfile
 from typing import TYPE_CHECKING
 
 from nipoppy.config.tracker import TrackerConfig
-from nipoppy.env import BIDS_PATH_INJECTION_PREFIX, EXT_TAR, StrOrPathLike
+from nipoppy.constants import BIDS_PATH_INJECTION_PREFIX, EXT_TAR, StrOrPathLike
 from nipoppy.exceptions import ConfigError, FileOperationError, WorkflowError
 from nipoppy.logger import get_logger
 from nipoppy.utils import fileops
@@ -57,6 +57,7 @@ class ProcessingRunner(Runner):
         verbose: bool = False,
         dry_run: bool = False,
         hpc: str | None = None,
+        telemetry: bool | None = None,
     ):
         super().__init__(
             dpath_root=dpath_root,
@@ -72,6 +73,7 @@ class ProcessingRunner(Runner):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
             hpc=hpc,
             simulate=simulate,
             keep_workdir=keep_workdir,

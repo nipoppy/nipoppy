@@ -6,7 +6,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from nipoppy.config.main import Config
-from nipoppy.env import (
+from nipoppy.constants import (
     BIDS_SESSION_PREFIX,
     BIDS_SUBJECT_PREFIX,
     FAKE_SESSION_ID,
@@ -51,6 +51,7 @@ class InitWorkflow(BaseDatasetWorkflow):
         default_config: bool = False,
         verbose: bool = False,
         dry_run: bool = False,
+        telemetry: bool | None = None,
     ):
         """Initialize the workflow."""
         super().__init__(
@@ -59,8 +60,10 @@ class InitWorkflow(BaseDatasetWorkflow):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
             _skip_logfile=True,
             _validate_layout=False,
+            _defer_telemetry_save=True,
         )
         self.fname_readme = "README.md"
         self.bids_source = bids_source
@@ -68,6 +71,11 @@ class InitWorkflow(BaseDatasetWorkflow):
         self.force = force
         self.container_store = container_store
         self.default_config = default_config
+
+    def run_setup(self):
+        """Validate the study root before prompting for telemetry preference."""
+        self._validate_study_root()
+        super().run_setup()
 
     def run_main(self):
         """Create dataset directory structure.
@@ -79,7 +87,6 @@ class InitWorkflow(BaseDatasetWorkflow):
         """
         if self._telemetry is not None:
             self._telemetry.record_location_async(dry_run=self.dry_run)
-        self._validate_study_root()
 
         if self.bids_source is None:
             fileops.copy(
@@ -153,6 +160,11 @@ class InitWorkflow(BaseDatasetWorkflow):
             exist_ok=True,
             dry_run=self.dry_run,
         )
+
+        if self._telemetry_choice is not None:
+            self._save_telemetry_preference(
+                self._telemetry_choice, dry_run=self.dry_run
+            )
 
         logger.success(f"Successfully initialized a dataset at {self.dpath_root}!")
 

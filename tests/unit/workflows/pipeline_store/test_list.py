@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import pytest_mock
 
-from nipoppy.env import PipelineTypeEnum
+from nipoppy.constants import PipelineTypeEnum
 from nipoppy.logger import LogColor
 from nipoppy.workflows.pipeline_store.list import PipelineListWorkflow
 from tests.conftest import create_empty_dataset

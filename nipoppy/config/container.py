@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from nipoppy.env import ContainerCommandEnum
+from nipoppy.constants import ContainerCommandEnum
 
 
 class ContainerConfig(BaseModel):

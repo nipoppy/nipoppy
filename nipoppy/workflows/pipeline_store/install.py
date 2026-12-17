@@ -8,8 +8,8 @@ from pathlib import Path
 from nipoppy.config.main import Config
 from nipoppy.config.pipeline import BasePipelineConfig
 from nipoppy.console import CONSOLE_STDERR, CONSOLE_STDOUT
+from nipoppy.constants import ContainerCommandEnum, StrOrPathLike
 from nipoppy.container import get_container_handler
-from nipoppy.env import ContainerCommandEnum, StrOrPathLike
 from nipoppy.exceptions import (
     ConfigError,
     FileOperationError,
@@ -41,6 +41,7 @@ class PipelineInstallWorkflow(BaseDatasetWorkflow):
         verbose: bool = False,
         dry_run: bool = False,
         skip_container: bool = False,
+        telemetry: bool | None = None,
     ):
         """Initialize the workflow."""
         if assume_yes and skip_container:
@@ -54,6 +55,7 @@ class PipelineInstallWorkflow(BaseDatasetWorkflow):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
         self.source = source
         self.zenodo_api = zenodo_api or ZenodoAPI()

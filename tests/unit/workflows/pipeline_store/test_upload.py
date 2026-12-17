@@ -7,7 +7,7 @@ import pytest
 import pytest_mock
 
 from nipoppy.config.pipeline import BasePipelineConfig
-from nipoppy.env import PipelineTypeEnum
+from nipoppy.constants import PipelineTypeEnum
 from nipoppy.exceptions import (
     ReturnCode,
     TerminatedByUserError,

@@ -8,13 +8,13 @@ import pytest
 import pytest_mock
 
 from nipoppy.config.hpc import HpcConfig
+from nipoppy.constants import ContainerCommandEnum
 from nipoppy.container import (
     ApptainerHandler,
     ContainerHandler,
     DockerHandler,
     SingularityHandler,
 )
-from nipoppy.env import ContainerCommandEnum
 from nipoppy.exceptions import ConfigError
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import get_pipeline_tag
@@ -187,6 +187,12 @@ def test_hpc_config_no_file(runner: Runner):
 
 def test_hpc_runner(runner: Runner):
     assert runner.hpc_runner.subcommand == runner.subcommand
+
+
+@pytest.mark.parametrize("telemetry", [True, False, None])
+def test_hpc_runner_telemetry(runner: Runner, telemetry: bool | None):
+    runner.telemetry = telemetry
+    assert runner.hpc_runner.telemetry is telemetry
 
 
 def test_submit_hpc_job(runner: Runner, mocker: pytest_mock.MockFixture):

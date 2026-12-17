@@ -9,7 +9,7 @@ import pytest
 import pytest_mock
 
 from nipoppy.config.pipeline_step import AnalysisLevelType
-from nipoppy.env import DEFAULT_PIPELINE_STEP_NAME
+from nipoppy.constants import DEFAULT_PIPELINE_STEP_NAME
 from nipoppy.tabular.curation_status import CurationStatusTable
 from nipoppy.tabular.manifest import Manifest
 from nipoppy.tabular.processing_status import ProcessingStatusTable

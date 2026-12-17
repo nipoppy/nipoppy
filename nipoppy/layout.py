@@ -18,7 +18,7 @@ from nipoppy.config.schema import (
     ensure_schema_support,
     get_current_schema_version,
 )
-from nipoppy.env import (
+from nipoppy.constants import (
     NIPOPPY_DIR_NAME,
     ConfigType,
     PipelineTypeEnum,
@@ -203,9 +203,9 @@ class DatasetLayout(Base):
 
         Parameters
         ----------
-        dpath_root : nipoppy.env.StrOrPathLike
+        dpath_root : nipoppy.constants.StrOrPathLike
             Path to the root directory of the dataset.
-        fpath_config : nipoppy.env.StrOrPathLike | None, optional
+        fpath_config : nipoppy.constants.StrOrPathLike | None, optional
             Path to the layout config to use, by default None.
             If None, the default layout will be used.
 

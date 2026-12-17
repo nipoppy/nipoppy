@@ -14,7 +14,7 @@ from nipoppy.config.schema import (
     EARLIEST_SCHEMA_VERSION,
     get_current_schema_version,
 )
-from nipoppy.env import ConfigType, PipelineTypeEnum
+from nipoppy.constants import ConfigType, PipelineTypeEnum
 from nipoppy.exceptions import ConfigError
 from nipoppy.utils.utils import FPATH_SAMPLE_CONFIG
 from tests.conftest import DPATH_TEST_DATA

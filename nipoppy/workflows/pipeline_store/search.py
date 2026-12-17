@@ -5,7 +5,7 @@ from rich import box
 from rich.table import Table
 
 from nipoppy.console import _INDENT, CONSOLE_STDOUT
-from nipoppy.env import ZENODO_COMMUNITY_ID, PipelineTypeEnum
+from nipoppy.constants import ZENODO_COMMUNITY_ID, PipelineTypeEnum
 from nipoppy.logger import get_logger
 from nipoppy.utils.html import strip_html_tags
 from nipoppy.workflows.base import BaseWorkflow
@@ -48,12 +48,14 @@ class PipelineSearchWorkflow(BaseWorkflow):
         verbose: bool = False,
         dry_run: bool = False,
         pipeline_type: PipelineTypeEnum | None = None,
+        telemetry: bool | None = None,
     ):
         """Initialize the workflow."""
         super().__init__(
             name="pipeline_search",
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
         )
         self.zenodo_api = zenodo_api or ZenodoAPI()
         self.zenodo_api.logger = logger  # use nipoppy logger configuration

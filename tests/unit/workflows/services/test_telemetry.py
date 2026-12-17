@@ -14,7 +14,7 @@ from opentelemetry.sdk.metrics.export import (
     InMemoryMetricReader,
 )
 
-from nipoppy.env import (
+from nipoppy.constants import (
     TELEMETRY_MAX_EXPORT_INTERVAL_MILLIS,
 )
 from nipoppy.exceptions import ReturnCode

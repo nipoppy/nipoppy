@@ -9,7 +9,7 @@ import pytest_mock
 from jinja2 import Environment, meta
 
 from nipoppy.config.hpc import HpcConfig
-from nipoppy.env import PROGRAM_NAME
+from nipoppy.constants import PROGRAM_NAME
 from nipoppy.exceptions import LayoutError, WorkflowError
 from nipoppy.utils.utils import DPATH_HPC, FPATH_HPC_TEMPLATE
 from nipoppy.workflows.services.hpc import HPCRunner
@@ -405,6 +405,27 @@ def test_hpc_runner_generate_cli_verbose(hpc_runner: HPCRunner):
     hpc_runner.verbose = True
     command = hpc_runner.generate_cli_command(participant_id="P01", session_id="1")
     assert "--verbose" in command
+
+
+@pytest.mark.parametrize(
+    "telemetry,expected_flag",
+    [
+        (True, "--telemetry"),
+        (False, "--no-telemetry"),
+        (None, None),
+    ],
+)
+def test_hpc_runner_generate_cli_telemetry(
+    hpc_runner: HPCRunner, telemetry: bool | None, expected_flag: str | None
+):
+    """Test that telemetry flag is forwarded when explicitly set."""
+    hpc_runner.telemetry = telemetry
+    command = hpc_runner.generate_cli_command(participant_id="P01", session_id="1")
+    if expected_flag is None:
+        assert "--telemetry" not in command
+        assert "--no-telemetry" not in command
+    else:
+        assert expected_flag in command
 
 
 def test_hpc_runner_generate_cli_fails_duplicate_options(hpc_runner: HPCRunner):

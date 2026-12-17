@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import json5
 
-from nipoppy.env import (
+from nipoppy.constants import (
     NIPOPPY_DIR_NAME,
     StrOrPathLike,
 )
@@ -85,7 +85,7 @@ def load_json(
 
     Parameters
     ----------
-    fpath : nipoppy.env.StrOrPathLike
+    fpath : nipoppy.constants.StrOrPathLike
         Path to the JSON file
     allow_json5 : bool, optional
         Whether to parse the file as JSON5 (supports comments and trailing commas),
@@ -119,7 +119,7 @@ def save_json(obj: dict, fpath: StrOrPathLike, **kwargs):
     ----------
     obj : dict
         The JSON object
-    fpath : nipoppy.env.StrOrPathLike
+    fpath : nipoppy.constants.StrOrPathLike
         Path to the JSON file to write
     indent : int, optional
         Indentation level, by default 4
@@ -165,7 +165,7 @@ def save_df_with_backup(
     ----------
     df : pd.DataFrame
         The dataframe to save
-    fpath_symlink : nipoppy.env.StrOrPathLike
+    fpath_symlink : nipoppy.constants.StrOrPathLike
         The path to the symlink
     dname_backups : str | None, optional
         The directory where the timestamped backup file should be written
@@ -295,7 +295,7 @@ def is_nipoppy_project(dpath: StrOrPathLike) -> Path | bool:
 
     Parameters
     ----------
-    dpath : nipoppy.env.StrOrPathLike
+    dpath : nipoppy.constants.StrOrPathLike
         Path to directory to check
     """
     current = Path(dpath).resolve()

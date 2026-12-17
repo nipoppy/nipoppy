@@ -7,7 +7,7 @@ import pytest_mock
 
 from nipoppy.config.pipeline import BasePipelineConfig
 from nipoppy.config.schema import get_current_schema_version
-from nipoppy.env import ConfigType, PipelineTypeEnum
+from nipoppy.constants import ConfigType, PipelineTypeEnum
 from nipoppy.exceptions import ConfigError
 from nipoppy.study import Study
 from tests.conftest import get_config

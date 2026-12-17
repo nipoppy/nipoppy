@@ -28,14 +28,14 @@ from nipoppy.config.pipeline import (
 from nipoppy.config.pipeline_step import AnalysisLevelType, ProcPipelineStepConfig
 from nipoppy.config.tracker import TrackerConfig
 from nipoppy.console import _INDENT, CONSOLE_STDOUT
-from nipoppy.container import get_container_handler
-from nipoppy.env import (
+from nipoppy.constants import (
     BIDS_SESSION_PREFIX,
     BIDS_SUBJECT_PREFIX,
     FAKE_SESSION_ID,
     PipelineTypeEnum,
     StrOrPathLike,
 )
+from nipoppy.container import get_container_handler
 from nipoppy.exceptions import (
     ConfigError,
     ContainerError,
@@ -89,7 +89,7 @@ def get_pipeline_version(
     ----------
     pipeline_name : str
         Name of the pipeline, as specified in the config
-    dpath_pipelines : nipoppy.env.StrOrPathLike
+    dpath_pipelines : nipoppy.constants.StrOrPathLike
         Path to directory containing pipeline bundle subdirectories
 
     Returns
@@ -157,6 +157,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run=False,
+        telemetry: bool | None = None,
         _skip_logfile: bool = False,
         _show_progress: bool = False,
     ):
@@ -188,6 +189,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
+            telemetry=telemetry,
             _skip_logfile=_skip_logfile,
         )
 
