@@ -116,10 +116,6 @@ def get_pipeline_version(
 class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
     """A workflow for a pipeline that has a Boutiques descriptor."""
 
-    dname_hpc_logs = "hpc"
-    fname_hpc_error = "pysqa.err"
-    fname_job_script = "run_queue.sh"
-
     _pipeline_type = PipelineTypeEnum.PROCESSING
 
     _pipeline_type_to_pipeline_class_map = {
@@ -175,6 +171,13 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         # the final values for these attributes (updated in run_main)
         self.n_success = 0
         self.n_total = 0
+
+        self.executor: Executor | None = None
+        if hpc is not None:
+            # Lazy import: keeps HPC dependencies out of local runs
+            from nipoppy.workflows.hpc_executor import HPCExecutor
+
+            self.executor = HPCExecutor(self, hpc_cluster=hpc)
 
     @cached_property
     def dpaths_to_check(self) -> list[Path]:
@@ -603,7 +606,11 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         """Handle the execution strategy based on the workflow configuration."""
         if self.write_subcohort is not None:
             self._write_subcohort_to_file(participants_sessions)
+        elif self.executor is not None:
+            self._run_with_executor(participants_sessions)
         else:
+            # TODO: replace with LocalExecutor (nipoppy/nipoppy#1224) and make
+            # `self.executor` required
             return self._run_locally(participants_sessions)
         return None
 
@@ -673,6 +680,29 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
                 self.write_subcohort, header=False, index=False, sep="\t"
             )
 
+    def _warn_no_participants_sessions(self) -> None:
+        """Log a warning that there is nothing to run."""
+        logger.warning(
+            "No participants or sessions to run. Make sure there are no mistakes "
+            "in the input arguments, the dataset's manifest or config file, and/or "
+            "check the curation status file at "
+            f"{self.study.layout.fpath_curation_status}"
+        )
+
+    def _run_with_executor(self, participants_sessions: list) -> None:
+        """Run pipeline with the executor and collect results."""
+        if len(participants_sessions) == 0:
+            self._warn_no_participants_sessions()
+            self.return_code = ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
+            return
+
+        result = self.executor.execute(
+            [WorkItem(participant_id=p, session_id=s) for p, s in participants_sessions]
+        )
+        self.n_success += result.n_success
+        self.n_total += result.n_total
+        self.return_code = result.return_code
+
     def _run_locally(self, participants_sessions: list) -> ExecutorResult:
         """Run locally."""
         executor_result = self.executor.execute(
@@ -687,26 +717,42 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         """Log a summary message."""
         if self.write_subcohort is not None:
             logger.success(f"Wrote subcohort to {self.write_subcohort}")
-        elif self.hpc is not None:
-            if self.n_total == 0:
-                logger.warning(
-                    "No participants or sessions to run. Make sure there are no "
-                    "mistakes in the input arguments, the dataset's manifest or config "
-                    "file, and/or check the curation status file at "
-                    f"{self.study.layout.fpath_curation_status}"
-                )
-                self.return_code = ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
-            elif self.n_success == 0:
-                logger.failure("Failed to submit HPC jobs")
+        elif self.executor is not None:
+            # the executor logs its own summary
+            return
+        elif self.n_total == 0:
+            self._warn_no_participants_sessions()
+            self.return_code = ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
+        else:
+            if self.pipeline_step_config.ANALYSIS_LEVEL == AnalysisLevelType.group:
+                log_msg = "Ran on the entire study"
             else:
-                logger.success(f"Successfully submitted {self.n_success} HPC job(s)")
+                log_msg = (
+                    f"Ran for {self.n_success} out of "
+                    f"{self.n_total} participants or sessions"
+                )
+
+            if self.n_success == 0:
+                logger.error(log_msg)
+            elif self.n_success == self.n_total:
+                logger.success(log_msg)
+            else:
+                logger.warning(log_msg)
 
     @abstractmethod
     def get_participants_sessions_to_run(
         self, participant_id: str | None, session_id: str | None
     ):
         """
-        Return participant-session pairs that the workflow should run on.
+        Return the participant-session pairs to run.
+
+        This is an abstract method that should be defined explicitly in subclasses.
+        """
+
+    @abstractmethod
+    def run_single(self, participant_id: str | None, session_id: str | None):
+        """
+        Run on a single participant/session.
 
         This is an abstract method that should be defined explicitly in subclasses.
         """
