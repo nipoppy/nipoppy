@@ -7,17 +7,17 @@ This guide shows how to run a pipeline with Nipoppy.
 The `nipoppy pipeline list` command displays pipelines that can be run for a given study. Here is an example command output:
 
 ```
-INFO     Available bidsification pipelines and versions:
+INFO     bidsification
 INFO             - bidscoin  (4.3.2)
 INFO             - dcm2bids  (3.1.0, 3.2.0)
 INFO             - heudiconv (0.12.2)
-INFO     Available processing pipelines and versions:
+INFO     processing
 INFO             - bids-validator (2.0.3)
 INFO             - fmriprep       (20.2.7, 23.1.3, 24.1.1)
 INFO             - freesurfer     (6.0.1, 7.3.2)
 INFO             - mriqc          (23.1.0)
 INFO             - qsiprep        (0.23.0)
-INFO     Available extraction pipelines and versions:
+INFO     extraction
 INFO             - fs_stats  (0.2.1)
 INFO             - static_FC (0.1.0)
 ```
