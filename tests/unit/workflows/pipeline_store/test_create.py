@@ -166,13 +166,15 @@ def test_create_from_descriptor(
     descriptor = load_json(workflow.pipeline_dir.joinpath("descriptor.json"))
     spied_get_hpc_updates.assert_called_once_with(descriptor)
 
-    config = load_json(workflow.pipeline_dir.joinpath("config.json"), allow_json5=True)
+    config_file_path = workflow.pipeline_dir.joinpath("config.json")
+    config = load_json(config_file_path, allow_json5=True)
     assert config["NAME"] == descriptor["name"]
     assert config["VERSION"] == descriptor["tool-version"]
     assert (
         config["CONTAINER_INFO"]["URI"]
         == "docker://nipreps/[[PIPELINE_NAME]]:[[PIPELINE_VERSION]]"
     )
+    assert _has_correct_JSON5_comment(config_file_path)
 
     hpc_file_path = workflow.pipeline_dir.joinpath("hpc.json5")
     assert load_json(hpc_file_path, allow_json5=True) == {
