@@ -9,6 +9,7 @@ from nipoppy.env import PROGRAM_VERSION, PipelineTypeEnum
 from nipoppy.exceptions import FileOperationError, WorkflowError
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import TEMPLATE_PIPELINE_PATH, load_json
+from nipoppy.workflows.pipeline_store import create
 from nipoppy.workflows.pipeline_store.create import (
     PipelineCreateWorkflow,
     _get_hpc_updates_from_descriptor,
@@ -139,10 +140,7 @@ def test_create_from_descriptor(
 ):
     """Test the behavior when the bundle is created from a descriptor."""
     source_descriptor = TEST_PIPELINE / "descriptor.json"
-    mocked_get_hpc_updates = mocker.patch(
-        "nipoppy.workflows.pipeline_store.create._get_hpc_updates_from_descriptor",
-        wraps=_get_hpc_updates_from_descriptor,
-    )
+    spied_get_hpc_updates = mocker.spy(create, "_get_hpc_updates_from_descriptor")
 
     workflow.source_descriptor = source_descriptor
     workflow.run_main()
@@ -164,7 +162,7 @@ def test_create_from_descriptor(
     }
 
     descriptor = load_json(workflow.pipeline_dir.joinpath("descriptor.json"))
-    mocked_get_hpc_updates.assert_called_once_with(descriptor)
+    spied_get_hpc_updates.assert_called_once_with(descriptor)
 
     config = load_json(workflow.pipeline_dir.joinpath("config.json"), allow_json5=True)
     assert config["NAME"] == descriptor["name"]
