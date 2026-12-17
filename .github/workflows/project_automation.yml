@@ -2,7 +2,8 @@ name: Project automations
 on:
   issues:
     types: [opened, reopened, assigned, closed]
-  pull_request_target:
+  # Safe: only updates GitHub Project status from PR metadata; does not check out or run untrusted PR code
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [ready_for_review, review_requested, converted_to_draft, closed]
 
 # map fields with customized labels
@@ -25,18 +26,21 @@ jobs:
     name: update_project_status
     runs-on: ubuntu-latest
     if: github.repository == 'nipoppy/nipoppy'
+    permissions: {}
     steps:
 
       - name: Generate a token
         id: generate-token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         with:
           client-id: ${{ vars.NIPOPPY_BOT_CLIENT_ID }}
           private-key: ${{ secrets.NIPOPPY_BOT_PRIVATE_KEY }}
+          permission-organization-projects: write
+          permission-pull-requests: read
 
       - name: Move issue to ${{ env.triage }}
         if: github.event_name == 'issues' && (github.event.action == 'opened' || github.event.action == 'reopened')
-        uses: leonsteinhaeuser/project-beta-automations@v2.2.1
+        uses: leonsteinhaeuser/project-beta-automations@939000fb1900c9fc4f7b5058a09d9f833ebc6859 # v2.2.1
         with:
           gh_token: ${{ steps.generate-token.outputs.token }}
           organization: ${{ env.organization }}
@@ -46,7 +50,7 @@ jobs:
 
       - name: Move issue to ${{ env.assigned }}
         if: github.event_name == 'issues' && github.event.action == 'assigned'
-        uses: leonsteinhaeuser/project-beta-automations@v2.2.1
+        uses: leonsteinhaeuser/project-beta-automations@939000fb1900c9fc4f7b5058a09d9f833ebc6859 # v2.2.1
         with:
           gh_token: ${{ steps.generate-token.outputs.token }}
           organization: ${{ env.organization }}
@@ -56,7 +60,7 @@ jobs:
 
       - name: Move issue to ${{ env.done }}
         if: github.event_name == 'issues' && github.event.action == 'closed' && github.event.issue.state_reason == 'completed'
-        uses: leonsteinhaeuser/project-beta-automations@v2.2.1
+        uses: leonsteinhaeuser/project-beta-automations@939000fb1900c9fc4f7b5058a09d9f833ebc6859 # v2.2.1
         with:
           gh_token: ${{ steps.generate-token.outputs.token }}
           organization: ${{ env.organization }}
@@ -66,7 +70,7 @@ jobs:
 
       - name: Move issue to ${{ env.cancelled }}
         if: github.event_name == 'issues' && github.event.action == 'closed' && (github.event.issue.state_reason == 'not_planned' || github.event.issue.state_reason == 'duplicate')
-        uses: leonsteinhaeuser/project-beta-automations@v2.2.1
+        uses: leonsteinhaeuser/project-beta-automations@939000fb1900c9fc4f7b5058a09d9f833ebc6859 # v2.2.1
         with:
           gh_token: ${{ steps.generate-token.outputs.token }}
           organization: ${{ env.organization }}
@@ -76,7 +80,7 @@ jobs:
 
       - name: Move PR to ${{ env.in_progress }}
         if: github.event_name == 'pull_request_target' && (github.event.action == 'opened' || github.event.action == 'converted_to_draft' || github.event.action == 'reopened')
-        uses: leonsteinhaeuser/project-beta-automations@v2.2.1
+        uses: leonsteinhaeuser/project-beta-automations@939000fb1900c9fc4f7b5058a09d9f833ebc6859 # v2.2.1
         with:
           gh_token: ${{ steps.generate-token.outputs.token }}
           organization: ${{ env.organization }}
@@ -87,7 +91,7 @@ jobs:
 
       - name: Move PR to ${{ env.pending_review }}
         if: github.event_name == 'pull_request_target' && github.event.pull_request.draft == false && (github.event.action == 'ready_for_review' || github.event.action == 'review_requested')
-        uses: leonsteinhaeuser/project-beta-automations@v2.2.1
+        uses: leonsteinhaeuser/project-beta-automations@939000fb1900c9fc4f7b5058a09d9f833ebc6859 # v2.2.1
         with:
           gh_token: ${{ steps.generate-token.outputs.token }}
           organization: ${{ env.organization }}
@@ -97,7 +101,7 @@ jobs:
 
       - name: Move PR to ${{ env.done }}
         if: github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true
-        uses: leonsteinhaeuser/project-beta-automations@v2.2.1
+        uses: leonsteinhaeuser/project-beta-automations@939000fb1900c9fc4f7b5058a09d9f833ebc6859 # v2.2.1
         with:
           gh_token: ${{ steps.generate-token.outputs.token }}
           organization: ${{ env.organization }}
@@ -108,7 +112,7 @@ jobs:
 
       - name: Move PR to ${{ env.cancelled }}
         if: github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == false
-        uses: leonsteinhaeuser/project-beta-automations@v2.2.1
+        uses: leonsteinhaeuser/project-beta-automations@939000fb1900c9fc4f7b5058a09d9f833ebc6859 # v2.2.1
         with:
           gh_token: ${{ steps.generate-token.outputs.token }}
           organization: ${{ env.organization }}

@@ -10,7 +10,7 @@
 > [!WARNING]
 > Ensure you read [our policy on AI-generated content](#use-of-generative-ai).
 
-Nipoppy is under active development, and we welcome outside contributions!
+Nipoppy is under active development, and we welcome outside contributions! All contributors and community members are expected to follow our [Code of Conduct](code_of_conduct.md).
 
 Below are some guidelines that could be helpful for potential contributors.
 

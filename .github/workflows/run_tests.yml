@@ -23,6 +23,8 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    permissions:
+      contents: read
 
     strategy:
       matrix:
@@ -36,17 +38,23 @@ jobs:
 
     steps:
 
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         submodules: recursive
-    - uses: astral-sh/setup-uv@v10.4.0
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
       with:
         python-version: ${{ matrix.python-version }}
         activate-environment: true
 
+    - name: Upgrade lockfile (daily test runs only)
+      if: github.event_name == 'schedule'
+      run: |
+        uv lock --upgrade
+
     - name: Install package
       run: |
-        uv sync --no-dev --group test
+        uv sync --locked --no-dev --group test
 
     - name: Run non-API tests
       run: |
@@ -55,7 +63,7 @@ jobs:
 
     - name: Upload coverage to Codecov
       if: github.event_name != 'merge_group'
-      uses: codecov/codecov-action@v7
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
       with:
         files: ./coverage.xml
         name: codecov-umbrella
