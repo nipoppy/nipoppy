@@ -56,9 +56,7 @@ def _get_user_country(timeout: float = 1) -> str:
 class MetricInstruments:
     """OpenTelemetry counter instruments."""
 
-    # Command outcomes (attributes: command, status, return_code)
     commands_completed: Counter
-    # Geographic distribution (attributes: country, e.g. US, CA, IN)
     location_by_country: Counter
 
 
@@ -199,7 +197,7 @@ class _TelemetryHandler:
         )
 
     def record_command_completion(
-        self, command_name: str, return_code: ReturnCode
+        self, command_name: str, return_code: ReturnCode, *, dry_run: bool
     ) -> None:
         """Emit a commands_completed metric."""
         try:
@@ -211,12 +209,13 @@ class _TelemetryHandler:
                     "command": command_name,
                     "status": return_code.name,
                     "return_code": str(return_code.value),
+                    "dry_run": "true" if dry_run else "false",
                 },
             )
         except Exception as e:
             logger.debug(f"Failed to record command completion: {e}")
 
-    def record_location_async(self) -> None:
+    def record_location_async(self, *, dry_run: bool) -> None:
         """Look up the country in a background thread and record the metric."""
         if not self.is_initialized:
             return
@@ -226,7 +225,10 @@ class _TelemetryHandler:
                 country_code = _get_user_country(timeout=_DB_IP_TIMEOUT)
                 self.metrics.location_by_country.add(
                     1,
-                    attributes={"country": country_code},
+                    attributes={
+                        "country": country_code,
+                        "dry_run": "true" if dry_run else "false",
+                    },
                 )
             except Exception as e:
                 logger.debug(f"Country lookup failed: {e}")

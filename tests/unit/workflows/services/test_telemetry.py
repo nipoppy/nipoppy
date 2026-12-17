@@ -83,12 +83,12 @@ class TestFailSafe:
     def test_record_command_completion_does_not_raise_when_uninitialized(self):
         """Recording a command before setup does nothing and does not raise."""
         handler = _TelemetryHandler()
-        handler.record_command_completion("init", ReturnCode.SUCCESS)
+        handler.record_command_completion("init", ReturnCode.SUCCESS, dry_run=False)
 
     def test_record_location_does_not_raise_when_uninitialized(self):
         """Recording the location before setup does nothing and starts no lookup."""
         handler = _TelemetryHandler()
-        handler.record_location_async()
+        handler.record_location_async(dry_run=False)
         assert handler._location_thread is None
 
 
@@ -198,14 +198,20 @@ class TestCommandCompletion:
         "return_code",
         [ReturnCode.SUCCESS, ReturnCode.UNKNOWN_FAILURE],
     )
-    def test_status_mapping(self, mocker: pytest_mock.MockerFixture, return_code):
+    @pytest.mark.parametrize(
+        "dry_run,expected_dry_run",
+        [(True, "true"), (False, "false")],
+    )
+    def test_status_mapping(
+        self, mocker: pytest_mock.MockerFixture, return_code, dry_run, expected_dry_run
+    ):
         """A finished command is counted with its name, status and return code."""
         reader = InMemoryMetricReader()
         handler = _TelemetryHandler()
         mocker.patch.object(handler, "build_reader", return_value=reader)
         handler.initialize()
 
-        handler.record_command_completion("run", return_code)
+        handler.record_command_completion("run", return_code, dry_run=dry_run)
 
         points = _data_points(reader, "commands.completed")
         assert len(points) == 1
@@ -213,6 +219,7 @@ class TestCommandCompletion:
         assert points[0].attributes["command"] == "run"
         assert points[0].attributes["status"] == return_code.name
         assert points[0].attributes["return_code"] == str(return_code.value)
+        assert points[0].attributes["dry_run"] == expected_dry_run
 
     def test_does_not_raise_when_recording_fails(
         self, mocker: pytest_mock.MockerFixture
@@ -225,7 +232,7 @@ class TestCommandCompletion:
             "add",
             side_effect=RuntimeError("boom"),
         )
-        handler.record_command_completion("run", ReturnCode.SUCCESS)
+        handler.record_command_completion("run", ReturnCode.SUCCESS, dry_run=False)
 
         mocked_add.assert_called_once()
 
@@ -233,8 +240,12 @@ class TestCommandCompletion:
 class TestLocation:
     """Recording the user's country in the background."""
 
+    @pytest.mark.parametrize(
+        "dry_run,expected_dry_run",
+        [(True, "true"), (False, "false")],
+    )
     def test_record_location_uses_country_lookup(
-        self, mocker: pytest_mock.MockerFixture
+        self, mocker: pytest_mock.MockerFixture, dry_run, expected_dry_run
     ):
         """The country from the lookup is recorded."""
         reader = InMemoryMetricReader()
@@ -246,7 +257,7 @@ class TestLocation:
             "nipoppy.workflows.services.telemetry._get_user_country",
             return_value="CA",
         )
-        handler.record_location_async()
+        handler.record_location_async(dry_run=dry_run)
         handler._location_thread.join(timeout=5)
 
         mocked_get_user_country.assert_called_once()
@@ -254,6 +265,7 @@ class TestLocation:
         assert len(points) == 1
         assert points[0].value == 1
         assert len(points[0].attributes["country"]) == 2
+        assert points[0].attributes["dry_run"] == expected_dry_run
 
     def test_does_not_raise_when_lookup_fails(self, mocker: pytest_mock.MockerFixture):
         """If the lookup fails, nothing is recorded and no error is raised."""
@@ -266,7 +278,7 @@ class TestLocation:
             "nipoppy.workflows.services.telemetry._get_user_country",
             side_effect=RuntimeError("network down"),
         )
-        handler.record_location_async()
+        handler.record_location_async(dry_run=False)
         handler._location_thread.join(timeout=5)
 
         mocked_get_user_country.assert_called_once()
@@ -290,7 +302,7 @@ class TestLocation:
             "nipoppy.workflows.services.telemetry._get_user_country",
             side_effect=_blocking_lookup,
         )
-        handler.record_location_async()
+        handler.record_location_async(dry_run=False)
 
         # Make sure the worker is still blocked on the event.
         assert handler._location_thread.is_alive()
@@ -340,8 +352,8 @@ class TestShutdown:
         handler.initialize()
         handler.shutdown()
 
-        handler.record_command_completion("init", ReturnCode.SUCCESS)
-        handler.record_location_async()
+        handler.record_command_completion("init", ReturnCode.SUCCESS, dry_run=False)
+        handler.record_location_async(dry_run=False)
 
         assert _data_points(reader, "commands.completed") == []
         assert _data_points(reader, "location.by_country") == []
