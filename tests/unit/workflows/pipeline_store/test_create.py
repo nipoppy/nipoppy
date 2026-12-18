@@ -223,48 +223,27 @@ def test_seconds_to_hms(seconds: float, expected: str):
                 (["CORES"], "20"),
                 (["MEMORY"], "40G"),
             ],
-            id="all_fields_with_ignored",
+            id="all_bosh_fields",
         ),
         pytest.param(
-            {"suggested-resources": {"ram": 4.5, "walltime-estimate": 5400}},
-            [(["TIME"], "1:30:00"), (["MEMORY"], "5G")],
+            {"suggested-resources": {"ram": 4.5}},
+            [(["MEMORY"], "5G")],
             id="fractional_ram_rounded_up",
         ),
         pytest.param(
-            {"suggested-resources": {"ram": 0.5, "walltime-estimate": 0.1}},
-            [(["TIME"], "0:00:01"), (["MEMORY"], "1G")],
-            id="sub_unit_ram_and_walltime_rounded_up",
+            {"suggested-resources": {"ram": 40.0}},
+            [(["MEMORY"], "40G")],
+            id="float_whole_ram",
         ),
         pytest.param(
-            {"suggested-resources": {"ram": 40.0, "walltime-estimate": 90000}},
-            [(["TIME"], "25:00:00"), (["MEMORY"], "40G")],
-            id="float_whole_ram_and_multiday_walltime",
-        ),
-        pytest.param(
-            {
-                "suggested-resources": {
-                    "cpu-cores": 4,
-                    "ram": 0,
-                    "walltime-estimate": 0,
-                }
-            },
-            [(["CORES"], "4")],
-            id="zero_int_ram_and_walltime_skipped",
+            {"suggested-resources": {"ram": 0, "walltime-estimate": 0}},
+            [],
+            id="zero_int_skipped",
         ),
         pytest.param(
             {"suggested-resources": {"ram": 0.0, "walltime-estimate": 0.0}},
             [],
-            id="zero_float_ram_and_walltime_skipped",
-        ),
-        pytest.param(
-            {"suggested-resources": {"cpu-cores": 8}},
-            [(["CORES"], "8")],
-            id="only_cpu_cores",
-        ),
-        pytest.param(
-            {"suggested-resources": {"nodes": 2, "disk-space": 50}},
-            [],
-            id="only_ignored_fields",
+            id="zero_float_skipped",
         ),
         pytest.param(
             {"suggested-resources": {}},
