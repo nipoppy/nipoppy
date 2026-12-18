@@ -201,30 +201,38 @@ def test_apply_analysis_level(analysis_level, expected):
 
 
 @pytest.mark.parametrize(
-    "dname_pipelines,pipeline_name,expected_version",
+    "dnames,pipeline_name,expected_version",
     [
-        ("processing", "fmriprep", "23.1.3"),
-        ("processing", "my_pipeline", "2.0"),
-        ("bidsification", "bids_converter", "1.0"),
-        ("extraction", "extractor1", "0.1.0"),
+        (
+            [
+                "my_pipeline-1.0",
+                "my_pipeline-2.0",
+                "my_pipeline-extra-1.0",
+                "my_pipeline-3-1",
+                "my_pipeline-invalid",
+            ],
+            "my_pipeline",
+            "2.0",
+        ),
+        (["my_pipeline-2.0", "my_pipeline-2.1-rc1"], "my_pipeline", "2.1-rc1"),
+        (["my-cool-pipeline-v1.0.0"], "my-cool-pipeline", "v1.0.0"),
     ],
 )
 def test_get_pipeline_version(
-    dname_pipelines: str,
+    tmp_path: Path,
+    dnames: list[str],
     pipeline_name: str,
     expected_version: str,
-    workflow: BasePipelineWorkflow,
 ):
-    assert (
-        get_pipeline_version(
-            pipeline_name, workflow.study.layout.dpath_pipelines / dname_pipelines
-        )
-        == expected_version
-    )
+    for dname in dnames:
+        (tmp_path / dname).mkdir()
+    (tmp_path / f"{pipeline_name}-99.0").touch()  # Files should be ignored
+
+    assert get_pipeline_version(pipeline_name, tmp_path) == expected_version
 
 
 def test_get_pipeline_version_invalid_name(tmp_path: Path):
-    with pytest.raises(WorkflowError, match="No config found for pipeline"):
+    with pytest.raises(WorkflowError, match="No installed version found for pipeline"):
         get_pipeline_version("pipeline1", tmp_path)
 
 
