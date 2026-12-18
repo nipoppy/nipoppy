@@ -2,6 +2,7 @@
 
 import logging
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -259,3 +260,43 @@ def test_run_command_quiet(caplog: pytest.LogCaptureFixture):
     _run_command(["echo", message], quiet=True)
     assert LogPrefix.RUN not in caplog.text
     assert message in caplog.text
+
+
+@pytest.mark.parametrize(
+    "host_val,custom_env,expected",
+    [
+        (None, None, "1"),
+        ("", None, None),
+        (None, {"FOO": "bar"}, "1"),
+        (None, {"TQDM_DISABLE": ""}, None),
+    ],
+)
+@pytest.mark.no_xdist
+def test_run_command_tqdm_disable(
+    host_val: str | None,
+    custom_env: dict[str, str] | None,
+    expected: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    monkeypatch.delenv("FOO", raising=False)
+    if host_val is None:
+        monkeypatch.delenv("TQDM_DISABLE", raising=False)
+    else:
+        monkeypatch.setenv("TQDM_DISABLE", host_val)
+
+    original_env = None if custom_env is None else dict(custom_env)
+    _run_command(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import os; "
+                "print(repr((os.environ.get('FOO'), os.environ.get('TQDM_DISABLE'))))"
+            ),
+        ],
+        env=custom_env,
+    )
+    expected_foo = custom_env.get("FOO") if custom_env else None
+    assert f"{LogPrefix.RUN_STDOUT} {(expected_foo, expected)!r}" in caplog.text
+    assert custom_env == original_env
