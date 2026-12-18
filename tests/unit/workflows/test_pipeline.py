@@ -1,10 +1,7 @@
 """Tests for BasePipelineWorkflow."""
 
-import builtins
-import importlib
 import json
 import re
-from collections.abc import Generator
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -12,6 +9,7 @@ import pandas as pd
 import pytest
 import pytest_mock
 from fids import fids
+from typing_extensions import override
 
 from nipoppy.config.boutiques import BoutiquesConfig
 from nipoppy.config.pipeline import (
@@ -19,7 +17,7 @@ from nipoppy.config.pipeline import (
     ExtractionPipelineConfig,
     ProcessingPipelineConfig,
 )
-from nipoppy.config.pipeline_step import AnalysisLevelType, ProcPipelineStepConfig
+from nipoppy.config.pipeline_step import AnalysisLevelType
 from nipoppy.config.schema import get_current_schema_version
 from nipoppy.config.tracker import TrackerConfig
 from nipoppy.container import ApptainerHandler
@@ -40,6 +38,7 @@ from nipoppy.exceptions import (
 from nipoppy.logger import get_logger
 from nipoppy.workflows.executor import Executor, ExecutorResult, WorkItem
 from nipoppy.workflows.hpc_executor import HPCExecutor
+from nipoppy.workflows.local_executor import LocalExecutor
 from nipoppy.workflows.pipeline import (
     BasePipelineWorkflow,
     get_pipeline_version,
@@ -60,7 +59,18 @@ class PipelineWorkflow(BasePipelineWorkflow):
     """Dummy pipeline workflow for testing."""
 
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, name="test", **kwargs)
+        super().__init__(
+            *args,
+            name="test",
+            **kwargs,
+        )
+
+    @override
+    def _build_local_executor(self) -> LocalExecutor:
+        return LocalExecutor(
+            work_fn=lambda item: self.run_single(*item),
+            error_message_builder=lambda item: "Error",
+        )
 
     def get_participants_sessions_to_run(
         self, participant_id: str | None, session_id: str | None
@@ -137,49 +147,6 @@ def workflow(tmp_path: Path):
         ],
     )
     return workflow
-
-
-@pytest.fixture(scope="function")
-def reimport_joblib(mocker: pytest_mock.MockerFixture):
-    """Fixture for tests where joblib import was manipulated."""
-    yield
-
-    # fmt: off
-    mocker.stopall()
-    import nipoppy.workflows.pipeline
-    importlib.reload(nipoppy.workflows.pipeline)
-    from nipoppy.workflows.pipeline import BasePipelineWorkflow  # noqa F401
-    from nipoppy.workflows.pipeline import (
-        JOBLIB_INSTALLED,
-    )
-    assert JOBLIB_INSTALLED
-    # fmt: on
-
-
-def _mock_joblib_import_error(mocker: pytest_mock.MockerFixture, error_message: str):
-    real_import = builtins.__import__
-
-    def fake_import(name, *args, **kwargs):
-        if name == "joblib":
-            raise ImportError(error_message)
-        return real_import(name, *args, **kwargs)
-
-    mocker.patch("builtins.__import__", side_effect=fake_import)
-
-
-def test_joblib_import_fails(
-    mocker: pytest_mock.MockFixture,
-):
-    """Test that ImportError is propagated if joblib exists but import fails."""
-    # pretend that joblib is not installed
-    error_message = "Unexpected exception during import"
-    _mock_joblib_import_error(mocker, error_message)
-
-    # reload the module
-    import nipoppy.workflows.pipeline
-
-    with pytest.raises(ImportError, match=error_message):
-        importlib.reload(nipoppy.workflows.pipeline)
 
 
 @pytest.mark.parametrize(
@@ -259,29 +226,6 @@ def test_init(args):
     assert isinstance(workflow.dpath_pipeline_bids_db, Path)
 
 
-@pytest.mark.no_xdist
-def test_init_n_jobs_but_no_joblib(
-    tmp_path: Path,
-    mocker: pytest_mock.MockFixture,
-    reimport_joblib,
-):
-    """Test that an error is raised when joblib is not installed and n_jobs > 1."""
-    dpath_root = tmp_path / "my_dataset"
-    mocker.patch("nipoppy.workflows.pipeline.JOBLIB_INSTALLED", False)
-    with pytest.raises(WorkflowError) as exc_info:
-        PipelineWorkflow(
-            dpath_root=dpath_root,
-            pipeline_name="my_pipeline",
-            n_jobs=2,
-            _skip_logfile=True,
-        )
-
-    assert (
-        "An additional dependency is required to enable local parallelization "
-        "with --n-jobs. Install it with: pip install nipoppy[parallel]"
-    ) in str(exc_info.value)
-
-
 @pytest.mark.parametrize(
     "participant_id,session_id,participant_expected,session_expected",
     [
@@ -301,18 +245,6 @@ def test_init_participant_session(
     )
     assert workflow.participant_id == participant_expected
     assert workflow.session_id == session_expected
-
-
-def test_init_n_jobs_logfile():
-    with pytest.raises(
-        WorkflowError, match="n_jobs is not supported when _skip_logfile is False."
-    ):
-        PipelineWorkflow(
-            dpath_root="my_dataset",
-            pipeline_name="my_pipeline",
-            n_jobs=2,
-            _skip_logfile=False,
-        )
 
 
 def test_pipeline_version_optional():
@@ -997,102 +929,6 @@ def test_run_setup_check_filter_args_compatibility_called(
     mocked_check.assert_called_once_with()
 
 
-@pytest.mark.parametrize("show_progress", [True, False])
-def test_get_results_generator_no_joblib(
-    workflow: PipelineWorkflow,
-    show_progress: bool,
-    mocker: pytest_mock.MockFixture,
-    reimport_joblib,
-):
-    workflow.n_jobs = 1
-    workflow._show_progress = show_progress
-    participants_sessions = [("01", "1"), ("01", "2"), ("01", "3"), ("02", "1")]
-
-    # pretend that joblib is not installed
-    _mock_joblib_import_error(mocker, "No module named 'joblib'")
-
-    # also mock joblib.delayed which is not supposed to be called
-    # when joblib is not installed
-    mocked_delayed = mocker.patch("nipoppy.workflows.pipeline.delayed")
-
-    # reload the module
-    # fmt: off
-    import nipoppy.workflows.pipeline
-    importlib.reload(nipoppy.workflows.pipeline)
-    # check that mocking/reloading worked
-    from nipoppy.workflows.pipeline import (  # noqa: F401
-        JOBLIB_INSTALLED,
-        BasePipelineWorkflow,
-    )
-    assert not JOBLIB_INSTALLED
-    # fmt: on
-
-    results = workflow._get_results_generator(participants_sessions)
-    mocked_delayed.assert_not_called()
-    assert isinstance(results, Generator)
-    assert len(list(results)) == len(participants_sessions)
-
-
-def test_get_results_generator_with_progress_bar(
-    workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
-):
-    workflow._show_progress = True
-    participants_sessions = [("001", "1")]
-
-    mocked_track = mocker.patch("nipoppy.workflows.pipeline.rich.progress.track")
-
-    workflow._get_results_generator(participants_sessions)
-    mocked_track.assert_called_once()
-
-
-@pytest.mark.parametrize(
-    "show_progress,participants_sessions", [(False, [("001", "1")]), (True, [])]
-)
-def test_get_results_generator_no_progress_bar(
-    workflow: PipelineWorkflow,
-    show_progress,
-    participants_sessions,
-    mocker: pytest_mock.MockFixture,
-):
-    workflow._show_progress = show_progress
-
-    mocked_track = mocker.patch("nipoppy.workflows.pipeline.rich.progress.track")
-
-    workflow._get_results_generator(participants_sessions)
-    mocked_track.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "participant_id,session_id,expected_count",
-    [(None, None, 4), ("01", None, 3), ("01", "2", 1)],
-)
-def test_run_main(
-    workflow: PipelineWorkflow,
-    participant_id,
-    session_id,
-    expected_count,
-    mocker: pytest_mock.MockFixture,
-):
-    workflow.participant_id = participant_id
-    workflow.session_id = session_id
-
-    participants_and_sessions = {"01": ["1", "2", "3"], "02": ["1"]}
-    manifest = prepare_dataset(
-        participants_and_sessions_manifest=participants_and_sessions,
-        participants_and_sessions_bidsified=participants_and_sessions,
-        dpath_bidsified=workflow.study.layout.dpath_bids,
-    )
-    manifest.save_with_backup(workflow.study.layout.fpath_manifest)
-
-    mocked_log_summary_message = mocker.patch.object(workflow, "_log_summary_message")
-
-    workflow.run_main()
-    assert workflow.n_total == expected_count
-    assert workflow.n_success == expected_count
-    assert workflow.run_single_results == tuple(["SUCCESS"] * expected_count)
-    mocked_log_summary_message.assert_called_once()
-
-
 def test_run_main_analysis_level(
     workflow: PipelineWorkflow,
     mocker: pytest_mock.MockFixture,
@@ -1107,41 +943,17 @@ def test_run_main_analysis_level(
     assert mocked.call_count == 1
 
 
-@pytest.mark.parametrize("n_jobs", [1, 2, 4])
-def test_run_main_n_jobs(workflow: PipelineWorkflow, n_jobs: int):
-    """Smoke test for parallel execution (with joblib installed)."""
-    # fmt: off
-    # make sure joblib is installed
-    from nipoppy.workflows.pipeline import JOBLIB_INSTALLED
-    assert JOBLIB_INSTALLED, "joblib must be installed"
-    # fmt: on
-
-    workflow.n_jobs = n_jobs
-    participants_and_sessions = {"01": ["1", "2", "3"], "02": ["1"]}
-    manifest = prepare_dataset(
+def test_run_main_local_execution(workflow: PipelineWorkflow):
+    participants_and_sessions = {"01": ["1", "2"], "02": ["1"]}
+    workflow.study.manifest = prepare_dataset(
         participants_and_sessions_manifest=participants_and_sessions,
         participants_and_sessions_bidsified=participants_and_sessions,
         dpath_bidsified=workflow.study.layout.dpath_bids,
     )
-    manifest.save_with_backup(workflow.study.layout.fpath_manifest)
+
     workflow.run_main()
 
-
-def test_run_main_catch_errors(workflow: PipelineWorkflow):
-    workflow.participant_id = "FAIL"
-    workflow.session_id = "1"
-
-    participants_and_sessions = {workflow.participant_id: [workflow.session_id]}
-    manifest = prepare_dataset(
-        participants_and_sessions_manifest=participants_and_sessions,
-        participants_and_sessions_bidsified=participants_and_sessions,
-        dpath_bidsified=workflow.study.layout.dpath_bids,
-    )
-    manifest.save_with_backup(workflow.study.layout.fpath_manifest)
-    workflow.run_main()
-    assert workflow.n_total == 1
-    assert workflow.n_success == 0
-    assert workflow.return_code == ReturnCode.PARTIAL_SUCCESS
+    assert workflow.return_code == ReturnCode.SUCCESS
 
 
 @pytest.mark.parametrize("write_subcohort", ["list.tsv", "to_run.tsv"])
@@ -1213,12 +1025,13 @@ def test_run_main_use_subcohort(
         "get_participants_sessions_to_run",
         return_value=original_participants_sessions_to_run,
     )
-    mocked_run_single = mocker.patch.object(workflow, "run_single")
+    spy_handle_execution_strategy = mocker.spy(workflow, "_handle_execution_strategy")
 
     workflow.run_main()
 
-    for participant_id, session_id in final_participants_sessions_to_run:
-        mocked_run_single.assert_any_call(participant_id, session_id)
+    spy_handle_execution_strategy.assert_called_once_with(
+        final_participants_sessions_to_run
+    )
 
 
 def test_run_main_use_subcohort_not_found(
@@ -1294,24 +1107,37 @@ class TestInitExecutor:
         assert workflow.executor.workflow is workflow
         assert workflow.executor.hpc_cluster == "slurm"
 
-    def test_default_is_none(self, workflow: PipelineWorkflow):
+    def test_default_is_local(self, workflow: PipelineWorkflow):
         """Test that no executor is set when hpc is not given."""
-        assert workflow.executor is None
+        assert isinstance(workflow.executor, LocalExecutor)
 
 
 class TestHandleExecutionStrategy:
+    def test_warning_if_no_participants_sessions(
+        self, workflow: PipelineWorkflow, mocker
+    ):
+        """Test that a warning is logged if no participants or sessions are given."""
+        spy_warn = mocker.spy(workflow, "_warn_no_participants_sessions")
+        spy_execute = mocker.spy(workflow.executor, "execute")
+        spy_write_subcohort = mocker.spy(workflow, "_write_subcohort_to_file")
+
+        workflow._handle_execution_strategy([])
+
+        spy_warn.assert_called_once()
+        assert not spy_execute.called
+        assert not spy_write_subcohort.called
+        assert workflow.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
+
     def test_executor(
         self, workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
     ):
         """Test that work items are passed to the executor, not run locally."""
         workflow.executor = DummyExecutor()
         spy_execute = mocker.spy(workflow.executor, "execute")
-        mocked_run_locally = mocker.patch.object(workflow, "_run_locally")
         participants_sessions = [("01", "1"), ("02", "2")]
 
         workflow._handle_execution_strategy(participants_sessions)
 
-        mocked_run_locally.assert_not_called()
         spy_execute.assert_called_once_with([WorkItem("01", "1"), WorkItem("02", "2")])
 
     def test_write_subcohort_over_executor(
@@ -1331,24 +1157,18 @@ class TestHandleExecutionStrategy:
 
 class TestRunWithExecutor:
     @pytest.mark.parametrize(
-        "return_code,n_success,n_failures",
-        [
-            (ReturnCode.SUCCESS, 2, 0),
-            (ReturnCode.PARTIAL_SUCCESS, 1, 1),
-            (ReturnCode.FAILURE, 0, 2),
-        ],
+        "return_code",
+        [ReturnCode.SUCCESS, ReturnCode.PARTIAL_SUCCESS, ReturnCode.FAILURE],
     )
     def test_results(
         self,
         return_code: ReturnCode,
-        n_success: int,
-        n_failures: int,
         workflow: PipelineWorkflow,
         mocker: pytest_mock.MockFixture,
     ):
-        """Test that counts and return code are taken from the executor result."""
-        successes = [WorkItem(f"s{i}", "1") for i in range(n_success)]
-        failures = [WorkItem(f"f{i}", "1") for i in range(n_failures)]
+        """Test that return code is taken from the executor result."""
+        successes = [WorkItem(f"s{i}", "1") for i in range(5)]
+        failures = [WorkItem(f"f{i}", "1") for i in range(3)]
         workflow.executor = DummyExecutor()
         mock_execute = mocker.patch.object(
             workflow.executor,
@@ -1362,23 +1182,7 @@ class TestRunWithExecutor:
         workflow._run_with_executor([tuple(item) for item in all_items])
 
         mock_execute.assert_called_once_with(all_items)
-        assert workflow.n_success == n_success
-        assert workflow.n_total == n_success + n_failures
         assert workflow.return_code == return_code
-
-    def test_no_participants_sessions(
-        self, workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
-    ):
-        """Test that empty input warns and skips the executor."""
-        workflow.executor = DummyExecutor()
-        spy_execute = mocker.spy(workflow.executor, "execute")
-        spy_warn = mocker.spy(workflow, "_warn_no_participants_sessions")
-
-        workflow._run_with_executor([])
-
-        spy_execute.assert_not_called()
-        spy_warn.assert_called_once()
-        assert workflow.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
 
 
 class TestWarnNoParticipantsSessions:
@@ -1394,110 +1198,6 @@ class TestWarnNoParticipantsSessions:
             and str(workflow.study.layout.fpath_curation_status) in record.message
             for record in caplog.records
         )
-
-
-class TestLogSummaryMessage:
-    @pytest.mark.no_xdist
-    def test_silent_with_executor(
-        self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture
-    ):
-        """Test that the summary message is silent when an executor is set."""
-        workflow.executor = DummyExecutor()
-        workflow.n_success = 0
-        workflow.n_total = 0
-        workflow.return_code = ReturnCode.SUCCESS
-        caplog.clear()
-
-        workflow._log_summary_message()
-
-        assert caplog.text == ""
-        assert workflow.return_code == ReturnCode.SUCCESS
-
-    @pytest.mark.parametrize(
-        "n_success,n_total,analysis_level,expected_message",
-        [
-            (0, 0, "participant_session", "No participants or sessions to run"),
-            (
-                1,
-                2,
-                "participant_session",
-                "Ran for {0} out of {1} participants or sessions",
-            ),
-            (
-                0,
-                1,
-                "participant_session",
-                "Ran for {0} out of {1} participants or sessions",
-            ),
-            (
-                2,
-                2,
-                "participant_session",
-                "Ran for {0} out of {1} participants or sessions",
-            ),
-            (
-                1,
-                1,
-                "group",
-                "Ran on the entire study",
-            ),
-        ],
-    )
-    @pytest.mark.no_xdist
-    def test_message(
-        self,
-        n_success,
-        n_total,
-        analysis_level,
-        expected_message: str,
-        workflow: PipelineWorkflow,
-        caplog: pytest.LogCaptureFixture,
-    ):
-        """Test the summary message for local runs."""
-        workflow.n_success = n_success
-        workflow.n_total = n_total
-
-        workflow.pipeline_config.STEPS = [
-            ProcPipelineStepConfig(ANALYSIS_LEVEL=analysis_level)
-        ]
-
-        workflow._log_summary_message()
-
-        assert expected_message.format(n_success, n_total) in caplog.text
-
-    @pytest.mark.no_xdist
-    def test_no_participants_warning(
-        self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture
-    ):
-        """Test that no participants logs a warning and sets the return code."""
-        workflow.n_success = 0
-        workflow.n_total = 0
-        workflow._log_summary_message()
-        assert any(
-            record.levelname == "WARNING"
-            and "No participants or sessions to run" in record.message
-            for record in caplog.records
-        ), "Wrong log message or level"
-        assert workflow.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN, (
-            "Wrong return code"
-        )
-
-    @pytest.mark.no_xdist
-    def test_write_subcohort(
-        self,
-        workflow: PipelineWorkflow,
-        tmp_path: Path,
-        caplog: pytest.LogCaptureFixture,
-    ):
-        """Test that the subcohort message replaces the no-participants warning."""
-        workflow.write_subcohort = tmp_path / "subcohort.tsv"
-
-        workflow.n_success = 0
-        workflow.n_total = 0
-        workflow._log_summary_message()
-
-        assert "No participants or sessions to run" not in caplog.text
-        assert "Wrote subcohort to" in caplog.text
 
 
 @pytest.mark.parametrize(

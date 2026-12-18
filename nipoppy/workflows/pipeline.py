@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pandas as pd
-import rich.progress
 from packaging.version import Version
 from pydantic import ValidationError
 
@@ -27,7 +26,6 @@ from nipoppy.config.pipeline import (
 )
 from nipoppy.config.pipeline_step import AnalysisLevelType, ProcPipelineStepConfig
 from nipoppy.config.tracker import TrackerConfig
-from nipoppy.console import _INDENT, CONSOLE_STDOUT
 from nipoppy.container import get_container_handler
 from nipoppy.env import (
     BIDS_SESSION_PREFIX,
@@ -62,20 +60,13 @@ from nipoppy.utils.utils import (
     process_template_str,
 )
 from nipoppy.workflows.base import BaseDatasetWorkflow
-from nipoppy.workflows.executor import Executor, WorkItem
+from nipoppy.workflows.executor import Executor, ExecutorResult, WorkItem
 
 if TYPE_CHECKING:
     import bids
-try:
-    from joblib import Parallel, delayed
 
-    JOBLIB_INSTALLED = True
+    from nipoppy.workflows.local_executor import LocalExecutor
 
-except ImportError as error:
-    if str(error).startswith("No module named 'joblib'"):
-        JOBLIB_INSTALLED = False
-    else:
-        raise
 
 logger = get_logger()
 
@@ -136,8 +127,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         PipelineTypeEnum.EXTRACTION: ExtractionPipelineConfig,
     }
 
-    progress_bar_description = "Working..."  # default description used by rich
-
     def __init__(
         self,
         dpath_root: StrOrPathLike,
@@ -150,23 +139,16 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         use_subcohort: StrOrPathLike | None = None,
         hpc: str | None = None,
         write_subcohort: StrOrPathLike | None = None,
-        n_jobs: int | None = None,
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
         dry_run=False,
         _skip_logfile: bool = False,
-        _show_progress: bool = False,
     ):
         if hpc is not None and write_subcohort is not None:
             raise WorkflowError(
                 "HPC job submission and writing a list of participants and sessions "
                 "are mutually exclusive."
             )
-
-        if n_jobs is not None and not _skip_logfile:
-            raise WorkflowError("n_jobs is not supported when _skip_logfile is False.")
-        if n_jobs is None:
-            n_jobs = 1
 
         self.pipeline_name = pipeline_name
         self.pipeline_version = pipeline_version
@@ -176,8 +158,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         self.use_subcohort = use_subcohort
         self.hpc = hpc
         self.write_subcohort = write_subcohort
-        self.n_jobs = n_jobs
-        self._show_progress = _show_progress
 
         super().__init__(
             dpath_root=dpath_root,
@@ -188,25 +168,24 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             _skip_logfile=_skip_logfile,
         )
 
-        # the message logged in run_cleanup will depend on
-        # the final values for these attributes (updated in run_main)
-        self.n_success = 0
-        self.n_total = 0
-
-        self.run_single_results = None
-
-        if not JOBLIB_INSTALLED and self.n_jobs not in (None, 1):
-            raise WorkflowError(
-                "An additional dependency is required to enable local parallelization "
-                "with --n-jobs. Install it with: pip install nipoppy[parallel]"
-            )
-
-        self.executor: Executor | None = None
-        if hpc is not None:
+    @cached_property
+    def executor(self) -> Executor | None:
+        """Return an executor for the workflow."""
+        if self.write_subcohort is not None:
+            return None
+        elif self.hpc is not None:
             # Lazy import: keeps HPC dependencies out of local runs
             from nipoppy.workflows.hpc_executor import HPCExecutor
 
-            self.executor = HPCExecutor(self, hpc_cluster=hpc)
+            return HPCExecutor(self, hpc_cluster=self.hpc)
+
+        return self._build_local_executor()
+
+    @abstractmethod
+    def _build_local_executor(self) -> LocalExecutor:
+        raise NotImplementedError(
+            "_build_local_executor must be implemented in subclasses"
+        )
 
     @cached_property
     def dpaths_to_check(self) -> list[Path]:
@@ -604,56 +583,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
 
         return to_return
 
-    def _run_single_wrapper(self, participant_id, session_id) -> bool:
-        """
-        Run a single participant/session and handle exceptions.
-
-        This is a helper function for parallelization with joblib.
-        Returns (True, <result>) if the run was successful, (False, None) otherwise.
-        """
-        try:
-            # success
-            return True, self.run_single(participant_id, session_id)
-        except Exception as exception:
-            logger.error(
-                f"Error running {self.pipeline_name} {self.pipeline_version}"
-                f" on participant {participant_id}, session {session_id}"
-                f": {exception}"
-            )
-
-        # failure
-        return False, None
-
-    def _get_results_generator(self, participants_sessions: Iterable[tuple[str, str]]):
-        participants_sessions = list(participants_sessions)
-        n_total = len(participants_sessions)
-        if JOBLIB_INSTALLED:
-            wrapper_func = delayed(self._run_single_wrapper)
-        else:
-            wrapper_func = self._run_single_wrapper
-
-        results_generator = (
-            wrapper_func(participant_id, session_id)
-            for participant_id, session_id in participants_sessions
-        )
-
-        if JOBLIB_INSTALLED:
-            results_generator = Parallel(
-                n_jobs=self.n_jobs,
-                backend="threading",
-                return_as="generator",
-            )(results_generator)
-
-        if self._show_progress and n_total != 0:
-            results_generator = rich.progress.track(
-                results_generator,
-                description=f"{' ' * _INDENT}{self.progress_bar_description}",
-                total=n_total,
-                console=CONSOLE_STDOUT,
-            )
-
-        return results_generator
-
     @staticmethod
     def apply_analysis_level(
         participants_sessions: Iterable[str],
@@ -679,16 +608,16 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
 
         return list(participants_sessions)
 
-    def _handle_execution_strategy(self, participants_sessions):
+    def _handle_execution_strategy(self, participants_sessions) -> None:
         """Handle the execution strategy based on the workflow configuration."""
+        if len(participants_sessions) == 0:
+            self._warn_no_participants_sessions()
+            self.return_code = ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
+            return
         if self.write_subcohort is not None:
             self._write_subcohort_to_file(participants_sessions)
-        elif self.executor is not None:
-            self._run_with_executor(participants_sessions)
         else:
-            # TODO: replace with LocalExecutor (nipoppy/nipoppy#1224) and make
-            # `self.executor` required
-            self._run_locally(participants_sessions)
+            self._run_with_executor(participants_sessions)
 
     def _check_filter_args_compatibility(self):
         """Warn if participant/session ID filters cannot be applied."""
@@ -714,7 +643,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
                 hint="Remove the incompatible flag(s)",
             )
 
-    def run_main(self):
+    def run_main(self) -> None:
         """Run the pipeline."""
         participants_sessions = self.get_participants_sessions_to_run(
             self.participant_id, self.session_id
@@ -729,9 +658,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         )
         self._handle_execution_strategy(participants_sessions)
 
-        self._log_summary_message()
-
-    def _filter_by_subcohort(self, participants_sessions: Iterable) -> set:
+    def _filter_by_subcohort(self, participants_sessions: Iterable) -> list:
         """Filter participants/sessions by subcohort file."""
         try:
             df_participants_sessions = pd.read_csv(
@@ -744,9 +671,8 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         except pd.errors.EmptyDataError as e:
             raise WorkflowError(f"Subcohort file {self.use_subcohort} is empty") from e
 
-        return set(participants_sessions) & set(
-            df_participants_sessions.itertuples(index=False, name=None)
-        )
+        subcohort = set(df_participants_sessions.itertuples(index=False, name=None))
+        return list(filter(lambda x: x in subcohort, participants_sessions))
 
     def _write_subcohort_to_file(self, participants_sessions: list) -> None:
         """Write participants/sessions to file."""
@@ -764,63 +690,12 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             f"{self.study.layout.fpath_curation_status}"
         )
 
-    def _run_with_executor(self, participants_sessions: list) -> None:
+    def _run_with_executor(self, participants_sessions: list) -> ExecutorResult | None:
         """Run pipeline with the executor and collect results."""
-        if len(participants_sessions) == 0:
-            self._warn_no_participants_sessions()
-            self.return_code = ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
-            return
-
         result = self.executor.execute(
             [WorkItem(participant_id=p, session_id=s) for p, s in participants_sessions]
         )
-        self.n_success += result.n_success
-        self.n_total += result.n_total
         self.return_code = result.return_code
-
-    def _run_locally(self, participants_sessions: list) -> None:
-        """Run pipeline locally and collect results."""
-        results = list(self._get_results_generator(participants_sessions))
-
-        if len(results) == 0:
-            run_statuses = []
-            run_single_results = []
-        else:
-            run_statuses, run_single_results = zip(*results)
-
-        self.n_success += sum(run_statuses)
-        self.n_total += len(run_statuses)
-        self.run_single_results = run_single_results
-
-        # update return code if needed
-        if (self.n_success != self.n_total) and (self.n_total != 0):
-            self.return_code = ReturnCode.PARTIAL_SUCCESS
-
-    def _log_summary_message(self):
-        """Log a summary message."""
-        if self.write_subcohort is not None:
-            logger.success(f"Wrote subcohort to {self.write_subcohort}")
-        elif self.executor is not None:
-            # the executor logs its own summary
-            return
-        elif self.n_total == 0:
-            self._warn_no_participants_sessions()
-            self.return_code = ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
-        else:
-            if self.pipeline_step_config.ANALYSIS_LEVEL == AnalysisLevelType.group:
-                log_msg = "Ran on the entire study"
-            else:
-                log_msg = (
-                    f"Ran for {self.n_success} out of "
-                    f"{self.n_total} participants or sessions"
-                )
-
-            if self.n_success == 0:
-                logger.error(log_msg)
-            elif self.n_success == self.n_total:
-                logger.success(log_msg)
-            else:
-                logger.warning(log_msg)
 
     @abstractmethod
     def get_participants_sessions_to_run(
@@ -828,14 +703,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
     ):
         """
         Return the participant-session pairs to run.
-
-        This is an abstract method that should be defined explicitly in subclasses.
-        """
-
-    @abstractmethod
-    def run_single(self, participant_id: str | None, session_id: str | None):
-        """
-        Run on a single participant/session.
 
         This is an abstract method that should be defined explicitly in subclasses.
         """

@@ -3,6 +3,9 @@
 import tarfile
 from collections.abc import Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from typing_extensions import override
 
 from nipoppy.config.pipeline_step import AnalysisLevelType
 from nipoppy.config.tracker import TrackerConfig
@@ -12,13 +15,15 @@ from nipoppy.logger import get_logger
 from nipoppy.tabular.processing_status import ProcessingStatusTable
 from nipoppy.workflows.pipeline import BasePipelineWorkflow
 
+if TYPE_CHECKING:
+    from nipoppy.workflows.local_executor import LocalExecutor
+
+
 logger = get_logger()
 
 
 class PipelineTracker(BasePipelineWorkflow):
     """Pipeline tracker."""
-
-    progress_bar_description = "Tracking..."
 
     def __init__(
         self,
@@ -26,8 +31,8 @@ class PipelineTracker(BasePipelineWorkflow):
         pipeline_name: str,
         pipeline_version: str | None = None,
         pipeline_step: str | None = None,
-        participant_id: str = None,
-        session_id: str = None,
+        participant_id: str | None = None,
+        session_id: str | None = None,
         n_jobs: int = 1,
         fpath_layout: StrOrPathLike | None = None,
         verbose: bool = False,
@@ -41,12 +46,30 @@ class PipelineTracker(BasePipelineWorkflow):
             pipeline_step=pipeline_step,
             participant_id=participant_id,
             session_id=session_id,
-            n_jobs=n_jobs,
             fpath_layout=fpath_layout,
             verbose=verbose,
             dry_run=dry_run,
             _skip_logfile=True,
-            _show_progress=True,
+        )
+
+        self.n_jobs = n_jobs
+
+    @override
+    def _build_local_executor(self) -> LocalExecutor:
+        from nipoppy.workflows.local_executor import LocalExecutor
+
+        return LocalExecutor(
+            work_fn=lambda item: self._track(item.participant_id, item.session_id),
+            error_message_builder=lambda item: (
+                f"Error tracking {self.pipeline_name} {self.pipeline_version}"
+                f" for participant {item.participant_id}, session {item.session_id}"
+            ),
+            on_complete=lambda result: self._update_status_file(
+                list(result._successes.values())
+            ),
+            n_jobs=self.n_jobs,
+            progress_bar_description="Tracking...",
+            show_progress=True,
         )
 
     def run_setup(self):
@@ -140,7 +163,7 @@ class PipelineTracker(BasePipelineWorkflow):
         """Tracker: level is always participant-session."""
         return list(participants_sessions)
 
-    def run_single(self, participant_id: str, session_id: str):
+    def _track(self, participant_id: str, session_id: str) -> dict:
         """Run tracker on a single participant/session."""
         # replace template strings in the tracker config
         tracker_config = TrackerConfig(
@@ -166,10 +189,10 @@ class PipelineTracker(BasePipelineWorkflow):
         }
         return processing_status_record
 
-    def _update_status_file(self):
+    def _update_status_file(self, results: list):
         """Update the processing status file."""
         self.processing_status_table = (
-            self.processing_status_table.add_or_update_records(self.run_single_results)
+            self.processing_status_table.add_or_update_records(results)
         )
         logger.info(
             "New/updated processing status table shape: "
@@ -179,8 +202,3 @@ class PipelineTracker(BasePipelineWorkflow):
             self.study.layout.fpath_processing_status,
             dry_run=self.dry_run,
         )
-
-    def run_main(self):
-        """Run the tracker workflow."""
-        super().run_main()
-        self._update_status_file()
