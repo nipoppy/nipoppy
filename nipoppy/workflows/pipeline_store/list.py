@@ -32,12 +32,9 @@ class PipelineListWorkflow(BaseDatasetWorkflow):
         pipelines: dict[str, list[str]],
     ):
         if len(pipelines) == 0:
-            logger.warning(f"No available {pipeline_type.value} pipelines")
             return
 
-        logger.info(
-            emphasize(f"Available {pipeline_type.value} pipelines and versions")
-        )
+        logger.info(emphasize(pipeline_type.value))
 
         # to align the pipeline version substrings
         max_characters = max(len(pipeline_name) for pipeline_name in pipelines.keys())
@@ -55,8 +52,12 @@ class PipelineListWorkflow(BaseDatasetWorkflow):
         logger.info(
             f"Checking pipelines installed in {self.study.layout.dpath_pipelines}"
         )
-        for pipeline_type, pipelines in pipeline_type_to_info_map.items():
-            self._log_pipeline_info(pipeline_type, pipelines)
+        if all(len(pipelines) == 0 for pipelines in pipeline_type_to_info_map.values()):
+            logger.warning("No pipelines installed")
+        else:
+            for pipeline_type, pipelines in pipeline_type_to_info_map.items():
+                if len(pipelines) > 0:
+                    self._log_pipeline_info(pipeline_type, pipelines)
 
         logger.info(
             f'Pipelines can be installed with the "{PROGRAM_NAME} pipeline install"'
