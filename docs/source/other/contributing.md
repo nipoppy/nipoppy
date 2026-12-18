@@ -86,6 +86,28 @@ All changes to the `main` branch of the code repository need to be done through 
 > [!WARNING]
 > Before submitting a pull request, ensure that you are assigned to the corresponding issue. Pull requests will be closed if the issue is not assigned to the person opening the PR.
 
+### Pull request title and linked issue
+
+Once a pull request is marked ready for review (not a draft), automated checks verify the following requirements:
+
+1. **Title prefix**: The PR title must start with one or more uppercase bracketed prefixes from `.github/labeler.yml`, followed by a space and an interpretable description (for example, `[ENH] Add new option` or `[BUG][DOC] Fix bug and update docs`). The allowed prefixes are based on the [NumPy Development Guide](https://numpy.org/doc/stable/dev/development_workflow.html#writing-the-commit-message) (with `[FIX]` as an alias for `[BUG]`) and match `.github/labeler.yml`:
+
+   | Prefix(es) | Label | Description |
+   | --- | --- | --- |
+   | `[BUG]`, `[FIX]` | `T.0 - Bug` | Bug fix |
+   | `[ENH]` | `T.1 - Enhancement` | Enhancement or new feature |
+   | `[MAINT]`, `[MNT]`, `[STY]`, `[TYP]` | `T.2 - Maintenance` | Maintenance (refactoring, style, typing, etc.) |
+   | `[DOC]` | `T.3 - Documentation` | Documentation changes |
+   | `[TST]` | `T.4 - Testing` | Adding or modifying tests |
+   | `[DEP]` | `T.5 - Deprecation` | Deprecating or removing deprecated functionality |
+   | `[REL]` | `T.6 - Release` | Release-related changes |
+
+   `[WIP]` is not allowed for ready-for-review pull requests and must be removed or replaced with an allowed prefix before merging. Use a draft PR while work is still in progress.
+
+2. **Linked closing issue**: The PR must link to at least one GitHub issue to close (for example, by including `Closes #<issue-number>` in the PR description). If you link an issue via the GitHub Development sidebar instead, edit the PR description to re-trigger the check or ask a maintainer to re-run it.
+
+Automated bot PRs (such as Dependabot or `pre-commit.ci`) are exempt from these checks.
+
 Nipoppy PR reviews may use the following emoji signifiers:
 
 - 🧑‍🍳: Ready to merge or approved without suggestions

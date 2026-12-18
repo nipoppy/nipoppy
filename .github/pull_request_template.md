@@ -1,4 +1,4 @@
-<!--- Until this PR is ready for review, you can include [WIP] in the title, or create a draft PR. -->
+<!--- Open this PR as a draft until it is ready for review; [WIP] titles fail automated checks once ready for review. -->
 
 <!-- Add issue number -->
 
@@ -15,12 +15,6 @@
 ## Checklist
 
 _This section is for the PR reviewer._
-
-### All PRs
-
-- [ ] PR has an interpretable title with a prefix (e.g. `[BUG]`, `[DOC]`, `[ENH]`, `[MAINT]`)\
-  Refer to [NumPy Development Guide](https://numpy.org/doc/stable/dev/development_workflow.html#writing-the-commit-message) for a full list
-- [ ] PR links to GitHub issue with mention `Closes #XXXX`
 
 ### If new feature
 
