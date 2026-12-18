@@ -168,11 +168,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             _skip_logfile=_skip_logfile,
         )
 
-        # the message logged in run_cleanup will depend on
-        # the final values for these attributes (updated in run_main)
-        self.n_success = 0
-        self.n_total = 0
-
     @cached_property
     def executor(self) -> Executor | None:
         """Return an executor for the workflow."""
@@ -615,6 +610,10 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
 
     def _handle_execution_strategy(self, participants_sessions) -> None:
         """Handle the execution strategy based on the workflow configuration."""
+        if len(participants_sessions) == 0:
+            self._warn_no_participants_sessions()
+            self.return_code = ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
+            return
         if self.write_subcohort is not None:
             self._write_subcohort_to_file(participants_sessions)
         else:
@@ -658,7 +657,6 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             analysis_level=self.pipeline_step_config.ANALYSIS_LEVEL,
         )
         self._handle_execution_strategy(participants_sessions)
-        self._log_summary_message()
 
     def _filter_by_subcohort(self, participants_sessions: Iterable) -> list:
         """Filter participants/sessions by subcohort file."""
@@ -694,43 +692,10 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
 
     def _run_with_executor(self, participants_sessions: list) -> ExecutorResult | None:
         """Run pipeline with the executor and collect results."""
-        if len(participants_sessions) == 0:
-            self._warn_no_participants_sessions()
-            self.return_code = ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
-            return
-
         result = self.executor.execute(
             [WorkItem(participant_id=p, session_id=s) for p, s in participants_sessions]
         )
-        self.n_success += result.n_success
-        self.n_total += result.n_total
         self.return_code = result.return_code
-
-    def _log_summary_message(self):
-        """Log a summary message."""
-        if self.write_subcohort is not None:
-            logger.success(f"Wrote subcohort to {self.write_subcohort}")
-        elif self.executor is not None:
-            # the executor logs its own summary
-            return
-        elif self.n_total == 0:
-            self._warn_no_participants_sessions()
-            self.return_code = ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
-        else:
-            if self.pipeline_step_config.ANALYSIS_LEVEL == AnalysisLevelType.group:
-                log_msg = "Ran on the entire study"
-            else:
-                log_msg = (
-                    f"Ran for {self.n_success} out of "
-                    f"{self.n_total} participants or sessions"
-                )
-
-            if self.n_success == 0:
-                logger.error(log_msg)
-            elif self.n_success == self.n_total:
-                logger.success(log_msg)
-            else:
-                logger.warning(log_msg)
 
     @abstractmethod
     def get_participants_sessions_to_run(

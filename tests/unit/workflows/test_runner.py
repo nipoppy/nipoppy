@@ -16,6 +16,7 @@ from nipoppy.container import (
 from nipoppy.env import PROGRAM_NAME, ContainerCommandEnum
 from nipoppy.exceptions import ConfigError
 from nipoppy.pipeline_validation import check_pipeline_bundle
+from nipoppy.workflows.local_executor import LocalExecutor
 from nipoppy.workflows.processing_runner import ProcessingRunner
 from nipoppy.workflows.runner import Runner
 from tests.conftest import (
@@ -121,6 +122,11 @@ def runner(study, tmp_path: Path, mocker: pytest_mock.MockFixture) -> Runner:
     )
     manifest.save_with_backup(runner.study.layout.fpath_manifest)
     return runner
+
+
+def test_build_local_executor(runner: Runner):
+    executor = runner._build_local_executor()
+    assert isinstance(executor, LocalExecutor)
 
 
 def test_run_setup_validates_pipeline_bundle(

@@ -19,6 +19,7 @@ from nipoppy.exceptions import (
 from nipoppy.tabular.curation_status import CurationStatusTable
 from nipoppy.tabular.manifest import Manifest
 from nipoppy.tabular.processing_status import ProcessingStatusTable
+from nipoppy.workflows.local_executor import LocalExecutor
 from nipoppy.workflows.processing_runner import (
     ProcessingRunner,
     _get_bids_paths_to_inject,
@@ -127,6 +128,12 @@ def runner(tmp_path: Path, mocker: pytest_mock.MockFixture) -> ProcessingRunner:
     return runner
 
 
+def test_build_local_executor(runner: ProcessingRunner):
+    executor = runner._build_local_executor()
+    assert isinstance(executor, LocalExecutor)
+    assert executor.on_complete is not None
+
+
 def test_get_bids_paths_to_inject(mocker: pytest_mock.MockFixture):
     def mocked_get(**kwargs):
         if kwargs == {
@@ -192,32 +199,27 @@ def test_run_setup(runner: ProcessingRunner, mocker: pytest_mock.MockFixture):
     mocked_check_tar_conditions.assert_called_once()
 
 
-@pytest.mark.parametrize("keep_workdir", [True, False])
-def test_run_cleanup(runner: ProcessingRunner, keep_workdir):
+def test_clean_up_dirs(runner: ProcessingRunner):
+    runner.keep_workdir = False
+    dpaths = [runner.dpath_pipeline_bids_db, runner.dpath_pipeline_work]
+    for dpath in dpaths:
+        dpath.mkdir(parents=True)
+    runner.clean_up_dirs(n_success=2, n_total=2)  # should be cleaned up
+    for dpath in dpaths:
+        assert not dpath.exists()
+
+
+@pytest.mark.parametrize(
+    ("n_success", "keep_workdir"),
+    [(1, True), (1, False), (2, True)],
+)
+def test_clean_up_dirs_keeps_dirs(runner: ProcessingRunner, n_success, keep_workdir):
     runner.keep_workdir = keep_workdir
     dpaths = [runner.dpath_pipeline_bids_db, runner.dpath_pipeline_work]
     for dpath in dpaths:
         dpath.mkdir(parents=True)
-    runner.run_cleanup()
+    runner.clean_up_dirs(n_success=n_success, n_total=2)
     for dpath in dpaths:
-        if keep_workdir:
-            assert dpath.exists()
-        else:
-            assert not dpath.exists()
-
-
-@pytest.mark.parametrize("n_success", [1, 2])
-def test_run_failed_cleanup(runner: ProcessingRunner, n_success):
-    runner.keep_workdir = False
-    runner.n_success = n_success
-    runner.n_total = 2
-    dpaths = [runner.dpath_pipeline_bids_db, runner.dpath_pipeline_work]
-    for dpath in dpaths:
-        dpath.mkdir(parents=True)
-    runner.run_cleanup()
-    if runner.n_success == runner.n_total:
-        assert not dpath.exists()
-    else:
         assert dpath.exists()
 
 
@@ -543,18 +545,21 @@ def test_get_participants_sessions_to_run(
     ] == expected
 
 
-def test_run_multiple(runner: ProcessingRunner, mocker: pytest_mock.MockFixture):
-    # don't actually launch the (dummy) container
-    mocker.patch.object(runner, "launch_boutiques_run", return_value=(None, None))
-    participant_id = None
-    session_id = None
-    runner.participant_id = participant_id
-    runner.session_id = session_id
+def test_run_multiple_participants_bids_db(
+    runner: ProcessingRunner, mocker: pytest_mock.MockFixture
+):
+    """Ensure that PyBIDS database is created for all participants (regression test)."""
+    mocked_launch_boutiques_run = mocker.patch.object(
+        runner, "launch_boutiques_run", return_value=(None, None)
+    )
+    runner.participant_id = None
+    runner.session_id = None
+    runner.keep_workdir = True  # to check the BIDS database afterwards
 
-    runner.run_setup()
-    runner.run_main()
+    runner.run()
 
     assert runner.return_code == ReturnCode.SUCCESS
+    assert mocked_launch_boutiques_run.call_count == 4
 
     bids_layout = BIDSLayout(database_path=runner.dpath_pipeline_bids_db)
     assert not len(bids_layout.get(extension=".nii.gz")) == 0

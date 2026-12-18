@@ -1113,6 +1113,21 @@ class TestInitExecutor:
 
 
 class TestHandleExecutionStrategy:
+    def test_warning_if_no_participants_sessions(
+        self, workflow: PipelineWorkflow, mocker
+    ):
+        """Test that a warning is logged if no participants or sessions are given."""
+        spy_warn = mocker.spy(workflow, "_warn_no_participants_sessions")
+        spy_execute = mocker.spy(workflow.executor, "execute")
+        spy_write_subcohort = mocker.spy(workflow, "_write_subcohort_to_file")
+
+        workflow._handle_execution_strategy([])
+
+        spy_warn.assert_called_once()
+        assert not spy_execute.called
+        assert not spy_write_subcohort.called
+        assert workflow.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
+
     def test_executor(
         self, workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
     ):
@@ -1142,24 +1157,18 @@ class TestHandleExecutionStrategy:
 
 class TestRunWithExecutor:
     @pytest.mark.parametrize(
-        "return_code,n_success,n_failures",
-        [
-            (ReturnCode.SUCCESS, 2, 0),
-            (ReturnCode.PARTIAL_SUCCESS, 1, 1),
-            (ReturnCode.FAILURE, 0, 2),
-        ],
+        "return_code",
+        [ReturnCode.SUCCESS, ReturnCode.PARTIAL_SUCCESS, ReturnCode.FAILURE],
     )
     def test_results(
         self,
         return_code: ReturnCode,
-        n_success: int,
-        n_failures: int,
         workflow: PipelineWorkflow,
         mocker: pytest_mock.MockFixture,
     ):
-        """Test that counts and return code are taken from the executor result."""
-        successes = [WorkItem(f"s{i}", "1") for i in range(n_success)]
-        failures = [WorkItem(f"f{i}", "1") for i in range(n_failures)]
+        """Test that return code is taken from the executor result."""
+        successes = [WorkItem(f"s{i}", "1") for i in range(5)]
+        failures = [WorkItem(f"f{i}", "1") for i in range(3)]
         workflow.executor = DummyExecutor()
         mock_execute = mocker.patch.object(
             workflow.executor,
@@ -1173,23 +1182,7 @@ class TestRunWithExecutor:
         workflow._run_with_executor([tuple(item) for item in all_items])
 
         mock_execute.assert_called_once_with(all_items)
-        assert workflow.n_success == n_success
-        assert workflow.n_total == n_success + n_failures
         assert workflow.return_code == return_code
-
-    def test_no_participants_sessions(
-        self, workflow: PipelineWorkflow, mocker: pytest_mock.MockFixture
-    ):
-        """Test that empty input warns and skips the executor."""
-        workflow.executor = DummyExecutor()
-        spy_execute = mocker.spy(workflow.executor, "execute")
-        spy_warn = mocker.spy(workflow, "_warn_no_participants_sessions")
-
-        workflow._run_with_executor([])
-
-        spy_execute.assert_not_called()
-        spy_warn.assert_called_once()
-        assert workflow.return_code == ReturnCode.NO_PARTICIPANTS_OR_SESSIONS_TO_RUN
 
 
 class TestWarnNoParticipantsSessions:
@@ -1205,41 +1198,6 @@ class TestWarnNoParticipantsSessions:
             and str(workflow.study.layout.fpath_curation_status) in record.message
             for record in caplog.records
         )
-
-
-class TestLogSummaryMessage:
-    @pytest.mark.no_xdist
-    def test_silent_with_executor(
-        self, workflow: PipelineWorkflow, caplog: pytest.LogCaptureFixture
-    ):
-        """Test that the summary message is silent when an executor is set."""
-        workflow.executor = DummyExecutor()
-        workflow.n_success = 0
-        workflow.n_total = 0
-        workflow.return_code = ReturnCode.SUCCESS
-        caplog.clear()
-
-        workflow._log_summary_message()
-
-        assert caplog.text == ""
-        assert workflow.return_code == ReturnCode.SUCCESS
-
-    @pytest.mark.no_xdist
-    def test_write_subcohort(
-        self,
-        workflow: PipelineWorkflow,
-        tmp_path: Path,
-        caplog: pytest.LogCaptureFixture,
-    ):
-        """Test that the subcohort message replaces the no-participants warning."""
-        workflow.write_subcohort = tmp_path / "subcohort.tsv"
-
-        workflow.n_success = 0
-        workflow.n_total = 0
-        workflow._log_summary_message()
-
-        assert "No participants or sessions to run" not in caplog.text
-        assert "Wrote subcohort to" in caplog.text
 
 
 @pytest.mark.parametrize(

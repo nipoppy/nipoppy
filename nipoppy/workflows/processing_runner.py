@@ -7,6 +7,8 @@ from pathlib import Path
 from tarfile import is_tarfile
 from typing import TYPE_CHECKING
 
+from typing_extensions import override
+
 from nipoppy.config.tracker import TrackerConfig
 from nipoppy.env import BIDS_PATH_INJECTION_PREFIX, EXT_TAR, StrOrPathLike
 from nipoppy.exceptions import ConfigError, FileOperationError, WorkflowError
@@ -17,6 +19,8 @@ from nipoppy.workflows.runner import Runner
 
 if TYPE_CHECKING:
     import bids
+
+    from nipoppy.workflows.local_executor import LocalExecutor
 
 logger = get_logger()
 
@@ -77,6 +81,14 @@ class ProcessingRunner(Runner):
             keep_workdir=keep_workdir,
         )
         self.tar = tar
+
+    @override
+    def _build_local_executor(self) -> LocalExecutor:
+        executor = super()._build_local_executor()
+        executor.on_complete = lambda result: self.clean_up_dirs(
+            result.n_success, result.n_total
+        )
+        return executor
 
     @cached_property
     def dpaths_to_check(self) -> list[Path]:
@@ -247,9 +259,9 @@ class ProcessingRunner(Runner):
 
         return invocation_and_descriptor
 
-    def run_cleanup(self):
+    def clean_up_dirs(self, n_success: int, n_total: int):
         """Run pipeline runner cleanup."""
-        if self.n_success == self.n_total:
+        if n_success == n_total:
             if not self.keep_workdir:
                 for dpath in [self.dpath_pipeline_bids_db, self.dpath_pipeline_work]:
                     if dpath.exists():
@@ -260,4 +272,3 @@ class ProcessingRunner(Runner):
             logger.info(
                 "Some pipeline segments failed. Keeping working / intermediary files."
             )
-        return super().run_cleanup()

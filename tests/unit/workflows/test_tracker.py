@@ -14,6 +14,7 @@ from nipoppy.exceptions import ReturnCode
 from nipoppy.tabular.curation_status import CurationStatusTable
 from nipoppy.tabular.manifest import Manifest
 from nipoppy.tabular.processing_status import ProcessingStatusTable
+from nipoppy.workflows.local_executor import LocalExecutor
 from nipoppy.workflows.processing_runner import ProcessingRunner
 from nipoppy.workflows.tracker import PipelineTracker
 from tests.conftest import (
@@ -90,6 +91,12 @@ def test_apply_analysis_level_success(analysis_level):
         PipelineTracker.apply_analysis_level(participants_sessions, analysis_level)
         == participants_sessions
     )
+
+
+def test_build_local_executor(tracker: PipelineTracker):
+    executor = tracker._build_local_executor()
+    assert isinstance(executor, LocalExecutor)
+    assert executor.on_complete is not None
 
 
 def test_run_setup(tracker: PipelineTracker):
