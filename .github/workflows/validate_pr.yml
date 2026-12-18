@@ -1,0 +1,56 @@
+---
+name: Validate pull request
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft]
+  merge_group:
+    types: [checks_requested]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.user.type != 'Bot'
+    permissions:
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Check PR title prefix
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # Keep in sync with .github/labeler.yml and docs/source/other/contributing.md
+          pattern='^(\[(BUG|FIX|ENH|MAINT|MNT|STY|TYP|DOC|TST|DEP|REL)\])+ .*[^[:space:]]'
+          if [[ ! "$PR_TITLE" =~ $pattern ]]; then
+            echo "::error::PR title must start with an allowed prefix ([BUG], [FIX], [ENH], [MAINT], [MNT], [STY], [TYP], [DOC], [TST], [DEP], [REL]) followed by a space and description."
+            exit 1
+          fi
+
+      - name: Check linked closing issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          count=$(gh api graphql \
+            -f owner="$OWNER" \
+            -f name="$REPO" \
+            -F number="$PR_NUMBER" \
+            -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){closingIssuesReferences(first:1){totalCount}}}}' \
+            --jq '.data.repository.pullRequest.closingIssuesReferences.totalCount')
+          if [[ ! "$count" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::PR must link to at least one closing issue (e.g. 'Closes #<issue-number>')."
+            exit 1
+          fi
