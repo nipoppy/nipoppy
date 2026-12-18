@@ -14,8 +14,8 @@ concurrency:
 permissions: {}
 
 jobs:
-  pr-title:
-    name: PR title
+  validate:
+    name: Validate PR
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: >-
@@ -23,39 +23,34 @@ jobs:
       !github.event.pull_request.draft &&
       github.event.pull_request.user.type != 'Bot'
     permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          sparse-checkout: .github
-          persist-credentials: false
-
-      - name: Validate PR title prefix
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: python3 .github/scripts/validate_pr.py title
-
-  linked-issue:
-    name: Linked issue
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    if: >-
-      github.event_name == 'pull_request' &&
-      !github.event.pull_request.draft &&
-      github.event.pull_request.user.type != 'Bot'
-    permissions:
-      contents: read
       issues: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          sparse-checkout: .github
-          persist-credentials: false
+      - name: Check PR title prefix
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # Keep in sync with .github/labeler.yml and docs/source/other/contributing.md
+          pattern='^(\[(BUG|FIX|ENH|MAINT|MNT|STY|TYP|DOC|TST|DEP|REL)\])+ .*[^[:space:]]'
+          if [[ ! "$PR_TITLE" =~ $pattern ]]; then
+            echo "::error::PR title must start with an allowed prefix ([BUG], [FIX], [ENH], [MAINT], [MNT], [STY], [TYP], [DOC], [TST], [DEP], [REL]) followed by a space and description."
+            exit 1
+          fi
 
-      - name: Validate linked closing issue
+      - name: Check linked closing issue
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 .github/scripts/validate_pr.py linked-issue
+        run: |
+          count=$(gh api graphql \
+            -f owner="$OWNER" \
+            -f name="$REPO" \
+            -F number="$PR_NUMBER" \
+            -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){closingIssuesReferences(first:1){totalCount}}}}' \
+            --jq '.data.repository.pullRequest.closingIssuesReferences.totalCount')
+          if [[ ! "$count" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::PR must link to at least one closing issue (e.g. 'Closes #<issue-number>')."
+            exit 1
+          fi

@@ -88,9 +88,9 @@ All changes to the `main` branch of the code repository need to be done through 
 
 ### Pull request title and linked issue
 
-Once a pull request is marked ready for review (not a draft), automated checks verify the following requirements:
+Once a pull request is marked ready for review (not a draft), the `Validate PR` check verifies the following requirements:
 
-1. **Title prefix**: The PR title must start with one or more uppercase bracketed prefixes from `.github/labeler.yml`, followed by a space and an interpretable description (for example, `[ENH] Add new option` or `[BUG][DOC] Fix bug and update docs`). The allowed prefixes are based on the [NumPy Development Guide](https://numpy.org/doc/stable/dev/development_workflow.html#writing-the-commit-message) (with `[FIX]` as an alias for `[BUG]`) and match `.github/labeler.yml`:
+1. **Title prefix**: The PR title must start with one or more uppercase bracketed prefixes from the list below, followed by a space and an interpretable description (for example, `[ENH] Add new option` or `[BUG][DOC] Fix bug and update docs`). The allowed prefixes are based on the [NumPy Development Guide](https://numpy.org/doc/stable/dev/development_workflow.html#writing-the-commit-message) (with `[FIX]` as an alias for `[BUG]`) and correspond to the automatic labeling rules in `.github/labeler.yml`:
 
    | Prefix(es) | Label | Description |
    | --- | --- | --- |
