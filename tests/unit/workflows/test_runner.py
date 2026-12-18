@@ -2,6 +2,8 @@
 
 import copy
 import json
+import logging
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,8 +20,10 @@ from nipoppy.env import ContainerCommandEnum
 from nipoppy.exceptions import ConfigError
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import get_pipeline_tag
+from nipoppy.workflows.base import _run_command
 from nipoppy.workflows.processing_runner import ProcessingRunner
 from nipoppy.workflows.runner import Runner
+from nipoppy.workflows.services.boutiques import WRITABLE_TMPFS_HINT
 from tests.conftest import (
     _set_up_substitution_testing,
     create_empty_dataset,
@@ -525,3 +529,35 @@ def test_process_container_config_no_bind_cwd(
 def test_process_container_config_no_bindpaths(runner: Runner):
     # smoke test for no bind paths
     runner.process_container_config(participant_id="01", session_id="BL")
+
+
+@pytest.mark.no_xdist
+def test_run_single_wrapper_logs_writable_tmpfs_hint_end_to_end(
+    runner: Runner,
+    mocker: pytest_mock.MockFixture,
+    caplog: pytest.LogCaptureFixture,
+):
+    runner.descriptor["command-line"] = "echo [ARG1] [ARG2]"
+    mocker.patch("nipoppy.workflows.runner.bosh")
+
+    failing_script = (
+        "import sys; "
+        "print(\"mktemp: failed to create file via template '/tmp/x.XXX': "
+        'Read-only file system", file=sys.stderr); '
+        "sys.exit(1)"
+    )
+
+    def fake_run_command(command, **kwargs):
+        return _run_command([sys.executable, "-c", failing_script], **kwargs)
+
+    mocker.patch("nipoppy.workflows.runner._run_command", side_effect=fake_run_command)
+
+    success, result = runner._run_single_wrapper("01", "1")
+
+    assert not success
+    assert result is None
+    assert any(
+        record.levelno == logging.INFO
+        and f"Troubleshooting: {WRITABLE_TMPFS_HINT}" in record.message
+        for record in caplog.records
+    )

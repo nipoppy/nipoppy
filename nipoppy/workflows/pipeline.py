@@ -41,6 +41,7 @@ from nipoppy.exceptions import (
     ContainerError,
     FileOperationError,
     InvalidArgumentError,
+    NipoppyError,
     ReturnCode,
     WorkflowError,
 )
@@ -616,6 +617,8 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
                 f" on participant {participant_id}, session {session_id}"
                 f": {exception}"
             )
+            if isinstance(exception, NipoppyError) and exception.hint is not None:
+                logger.info(f"Troubleshooting: {exception.hint}")
 
         # failure
         return False, None
