@@ -31,7 +31,7 @@ class PipelineListWorkflow(BaseDatasetWorkflow):
         pipeline_type: PipelineTypeEnum,
         pipelines: dict[str, list[str]],
     ):
-        if not pipelines:
+        if len(pipelines) == 0:
             return
 
         logger.info(emphasize(pipeline_type.value))
@@ -52,11 +52,11 @@ class PipelineListWorkflow(BaseDatasetWorkflow):
         logger.info(
             f"Checking pipelines installed in {self.study.layout.dpath_pipelines}"
         )
-        if not any(pipeline_type_to_info_map.values()):
+        if all(len(pipelines) == 0 for pipelines in pipeline_type_to_info_map.values()):
             logger.warning("No pipelines installed")
         else:
             for pipeline_type, pipelines in pipeline_type_to_info_map.items():
-                if pipelines:
+                if len(pipelines) > 0:
                     self._log_pipeline_info(pipeline_type, pipelines)
 
         logger.info(
