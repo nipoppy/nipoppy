@@ -16,6 +16,7 @@ from nipoppy.container import (
 )
 from nipoppy.env import ContainerCommandEnum
 from nipoppy.exceptions import ConfigError
+from nipoppy.integrations.boutiques import DescriptorFile, InvocationFile
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import get_pipeline_tag
 from nipoppy.workflows.processing_runner import ProcessingRunner
@@ -326,15 +327,16 @@ def test_launch_boutiques_run(
 
     mocked_run_command = mocker.patch("nipoppy.workflows.runner._run_command")
 
-    descriptor_str, invocation_str = runner.launch_boutiques_run(
-        participant_id, session_id
-    )
+    descriptor, invocation = runner.launch_boutiques_run(participant_id, session_id)
 
-    assert "[[NIPOPPY_DPATH_BIDS]]" not in descriptor_str
-    assert "[[NIPOPPY_PARTICIPANT_ID]]" not in invocation_str
-    assert "[[NIPOPPY_BIDS_SESSION_ID]]" not in invocation_str
+    assert isinstance(descriptor, DescriptorFile)
+    assert isinstance(invocation, InvocationFile)
 
-    assert mocked_run_command.call_count == 1
+    assert "[[NIPOPPY_DPATH_BIDS]]" not in descriptor.json_str
+    assert "[[NIPOPPY_PARTICIPANT_ID]]" not in invocation.json_str
+    assert "[[NIPOPPY_BIDS_SESSION_ID]]" not in invocation.json_str
+
+    mocked_run_command.assert_called_once()
     assert mocked_run_command.call_args[1].get("quiet") is True
 
 
