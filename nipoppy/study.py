@@ -61,6 +61,7 @@ class Study(Base):
                 process_template_str(
                     config.model_dump_json(),
                     objs=[self.layout],
+                    escape_json=True,
                 )
             )
         )

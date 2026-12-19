@@ -494,6 +494,7 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
         template_json_str = process_template_str(
             json.dumps(template_json),
             objs=objs,
+            escape_json=True,
             **kwargs,
         )
 
