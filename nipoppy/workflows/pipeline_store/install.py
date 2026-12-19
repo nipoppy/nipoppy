@@ -17,6 +17,7 @@ from nipoppy.exceptions import (
     WorkflowError,
 )
 from nipoppy.logger import get_logger
+from nipoppy.pipeline_source import save_pipeline_source
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils import fileops
 from nipoppy.utils.json5 import update_json5_file
@@ -147,6 +148,30 @@ class PipelineInstallWorkflow(BaseDatasetWorkflow):
                 update_json5_file(self.study.layout.fpath_config, updates)
 
         return config
+
+    def _save_pipeline_source(
+        self, pipeline_config: BasePipelineConfig, dpath_target: Path
+    ):
+        """Record the source and file checksums of the installed pipeline."""
+        if self.zenodo_id is not None:
+            # same as the input argument
+            source = self.zenodo_id
+        else:
+            # absolute path, so that it does not depend on the working directory
+            source = str(self.dpath_pipeline)
+
+        logger.debug(
+            f"Recording pipeline source ({source}) in "
+            f"{self.study.layout.fpath_pipeline_source}"
+        )
+        if not self.dry_run:
+            save_pipeline_source(
+                self.study.layout.fpath_pipeline_source,
+                pipeline_name=pipeline_config.NAME,
+                pipeline_version=pipeline_config.VERSION,
+                source=source,
+                dpath_bundle=dpath_target,
+            )
 
     def _download_container(self, pipeline_config: BasePipelineConfig):
         if self.skip_container:
@@ -297,6 +322,9 @@ class PipelineInstallWorkflow(BaseDatasetWorkflow):
                 "reproducibility. Keep pipeline development separate from the "
                 "installed copy."
             )
+
+        # record where the pipeline came from, to detect later changes
+        self._save_pipeline_source(pipeline_config, dpath_target)
 
         # update global config with new pipeline variables
         self._update_config_and_save(pipeline_config)

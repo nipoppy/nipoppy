@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nipoppy.env import PipelineTypeEnum
+from nipoppy.pipeline_source import save_pipeline_source
 from nipoppy.workflows.pipeline_store.info import PipelineInfoWorkflow
 from tests.conftest import (
     create_empty_dataset,
@@ -163,3 +164,41 @@ def test_loop_methods_not_implemented(workflow: PipelineInfoWorkflow, method, ar
     """Test that the unused participant/session loop methods raise."""
     with pytest.raises(NotImplementedError, match="no participant and session loop"):
         getattr(workflow, method)(*args)
+
+
+@pytest.mark.no_xdist
+def test_run_source_unknown(
+    workflow: PipelineInfoWorkflow, caplog: pytest.LogCaptureFixture
+):
+    workflow.run()
+
+    assert "Source: unknown" in caplog.text
+
+
+@pytest.mark.parametrize("modified", [False, True])
+@pytest.mark.no_xdist
+def test_run_source(
+    workflow: PipelineInfoWorkflow,
+    modified: bool,
+    caplog: pytest.LogCaptureFixture,
+):
+    dpath_bundle = workflow.study.layout.get_dpath_pipeline_bundle(
+        PipelineTypeEnum.PROCESSING, "my_pipeline", "1.0.0"
+    )
+    save_pipeline_source(
+        workflow.study.layout.fpath_pipeline_source,
+        pipeline_name="my_pipeline",
+        pipeline_version="1.0.0",
+        source="zenodo.123456",
+        dpath_bundle=dpath_bundle,
+    )
+    if modified:
+        (dpath_bundle / "invocation1.json").write_text("{}")
+
+    workflow.run()
+
+    assert "Source: zenodo.123456" in caplog.text
+    if modified:
+        assert "Modified since installation: invocation1.json" in caplog.text
+    else:
+        assert "Modified since installation" not in caplog.text

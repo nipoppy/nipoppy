@@ -5,6 +5,13 @@ from pathlib import Path
 from typing_extensions import override
 
 from nipoppy.logger import emphasize, get_logger
+from nipoppy.pipeline_source import (
+    KEY_FILES,
+    KEY_SOURCE,
+    get_modified_files,
+    get_pipeline_key,
+    load_pipeline_sources,
+)
 from nipoppy.workflows.pipeline import BasePipelineWorkflow
 
 logger = get_logger()
@@ -53,6 +60,22 @@ class PipelineInfoWorkflow(BasePipelineWorkflow):
             return fpath.relative_to(cwd)
         return fpath
 
+    def _log_pipeline_source(self):
+        """Show where the pipeline was installed from and if it was modified."""
+        pipeline_source = load_pipeline_sources(
+            self.study.layout.fpath_pipeline_source
+        ).get(get_pipeline_key(self.pipeline_config.NAME, self.pipeline_config.VERSION))
+        if pipeline_source is None:
+            logger.info("Source: unknown")
+            return
+
+        logger.info(f"Source: {pipeline_source[KEY_SOURCE]}")
+        modified_files = get_modified_files(
+            pipeline_source[KEY_FILES], self.dpath_pipeline_bundle
+        )
+        if len(modified_files) > 0:
+            logger.warning(f"Modified since installation: {', '.join(modified_files)}")
+
     def run_main(self):
         """Show configuration details for a pipeline."""
         logger.info(
@@ -61,6 +84,7 @@ class PipelineInfoWorkflow(BasePipelineWorkflow):
                 f" ({self.pipeline_config.PIPELINE_TYPE.value})"
             )
         )
+        self._log_pipeline_source()
         fname_config = self.study.layout.fname_pipeline_config
         fpath_config = self._shorten_path(self.dpath_pipeline_bundle / fname_config)
         logger.info(f"Config: {fpath_config}")

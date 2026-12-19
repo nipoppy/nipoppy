@@ -1,6 +1,5 @@
 """Workflow for interacting with Zenodo API."""
 
-import hashlib
 from pathlib import Path
 
 from nipoppy.config.pipeline import BasePipelineConfig
@@ -9,6 +8,7 @@ from nipoppy.env import StrOrPathLike
 from nipoppy.exceptions import TerminatedByUserError, WorkflowError
 from nipoppy.layout import DatasetLayout
 from nipoppy.logger import get_logger
+from nipoppy.pipeline_source import get_file_md5 as _get_file_md5
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import get_today, load_json
 from nipoppy.workflows.base import BaseWorkflow
@@ -198,12 +198,6 @@ class PipelineUploadWorkflow(BaseWorkflow):
     def run_cleanup(self):
         """Close resources used by the workflow."""
         self.zenodo_api.close()
-
-
-def _get_file_md5(file: Path) -> str:
-    """Calculate the MD5 checksum used by Zenodo for uploaded files."""
-    checksum = hashlib.md5(file.read_bytes())
-    return checksum.hexdigest()
 
 
 def _is_same_pipeline(
