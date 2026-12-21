@@ -1,0 +1,90 @@
+---
+# Automatically request a reviewer once a PR is ready for review (non-draft,
+# non-WIP) and both all required checks (`gh pr checks --required`) and the
+# "pre-commit.ci - pr" commit status have passed for the PR's head commit.
+# Uses a narrowly scoped NIPOPPY_BOT token solely for requesting reviewers so
+# the resulting review_requested event triggers project_automation.yml.
+name: Auto-assign reviewer
+
+on:
+  workflow_run:
+    # Must match workflow names in .github/workflows/run_tests.yml and build_docs.yml
+    workflows: ["Run tests", "Build documentation"]
+    types: [completed]
+  # Triggers on all commit statuses; non-matching contexts/states are skipped by job if:
+  status: {}
+  pull_request_target:
+    types: [ready_for_review, edited]
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  issues: read
+  pull-requests: read
+  statuses: read
+
+env:
+  # Comma-separated list of GitHub usernames eligible for automatic review assignment
+  REVIEWERS: ${{ vars.AUTO_ASSIGN_REVIEWERS || 'michellewang,mathdugre' }}
+  # Number of reviewers to assign per PR
+  NUMBER_OF_REVIEWERS: "1"
+  # Commit status context that must succeed before assigning a reviewer
+  PRE_COMMIT_CONTEXT: "pre-commit.ci - pr"
+
+jobs:
+  assign_reviewer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.repository == 'nipoppy/nipoppy' && (
+        (
+          github.event_name == 'workflow_run' &&
+          (
+            github.event.workflow_run.path == '.github/workflows/run_tests.yml' ||
+            github.event.workflow_run.path == '.github/workflows/build_docs.yml'
+          ) &&
+          github.event.workflow_run.event == 'pull_request' &&
+          github.event.workflow_run.conclusion != 'skipped'
+        ) || (
+          github.event_name == 'status' &&
+          github.event.context == 'pre-commit.ci - pr' &&
+          github.event.state == 'success'
+        ) || (
+          github.event_name == 'pull_request_target' &&
+          github.event.pull_request.state == 'open' &&
+          github.event.pull_request.draft == false &&
+          (
+            github.event.action == 'ready_for_review' ||
+            (
+              github.event.action == 'edited' &&
+              github.event.changes.title != null &&
+              contains(github.event.changes.title.from, 'wip')
+            )
+          )
+        )
+      )
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || github.event.sha }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Check out workflow script
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Generate a token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.NIPOPPY_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.NIPOPPY_BOT_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      - name: Assign reviewer when PR is ready and checks pass
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: python3 .github/scripts/auto_assign_reviewer.py
