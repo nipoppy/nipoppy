@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import shlex
 import subprocess
 import sys
@@ -39,6 +40,15 @@ from nipoppy.utils.utils import (
 from nipoppy.zenodo_api import ZenodoAPIError
 
 logger = get_logger()
+
+
+def _apply_tqdm_disable(env: dict[str, str], default: str = "1") -> None:
+    """Set ``TQDM_DISABLE`` in ``env`` by default, or unset it if empty."""
+    value = env.get("TQDM_DISABLE", default)
+    if value == "":
+        env.pop("TQDM_DISABLE", None)
+    else:
+        env["TQDM_DISABLE"] = value
 
 
 class LogPrefix:
@@ -84,7 +94,8 @@ def _run_command(
     """Run a command in a subprocess.
 
     The command's stdout and stderr outputs are written to the log
-    with special prefixes.
+    with special prefixes. ``TQDM_DISABLE=1`` is set in the subprocess
+    environment by default to disable TQDM progress bars.
 
     If in "dry run" mode, the command is not executed, and the method returns
     the command string. Otherwise, the subprocess.Popen object is returned
@@ -135,11 +146,16 @@ def _run_command(
         _log_command(command)
 
     if not dry_run:
+        env = kwargs.pop("env", None)
+        env = os.environ.copy() if env is None else dict(env)
+        _apply_tqdm_disable(env)
+
         process: subprocess.Popen[str] = subprocess.Popen(
             command_or_args,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            env=env,
             **kwargs,
         )
 
