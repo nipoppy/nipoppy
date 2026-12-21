@@ -193,6 +193,23 @@ def test_process_template_str(template_str, resolve_paths, objs, kwargs, expecte
     )
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "C:\\data\\study",
+        # valid JSON escapes (\t, \n, \b) that would otherwise be silently decoded
+        "C:\\temp\\new\\bids",
+        'a "quoted" value',
+    ],
+)
+def test_process_template_str_escape_json(value):
+    template_str = json.dumps({"key1": "[[NIPOPPY_KWARG1]]/file.txt"})
+    processed = process_template_str(
+        template_str, resolve_paths=False, escape_json=True, kwarg1=value
+    )
+    assert json.loads(processed) == {"key1": f"{value}/file.txt"}
+
+
 def test_process_template_str_warning():
     with pytest.warns(UserWarning, match="Replacing .* with None"):
         assert process_template_str("[[NIPOPPY_KWARG1]]", kwarg1=None) == "None"
@@ -215,6 +232,21 @@ def test_process_template_str_error_replace():
         ({"key1": "TO_REPLACE"}, {"TO_REPLACE": "value1"}, {"key1": "value1"}),
         ({"key1": ["TO_REPLACE"]}, {"TO_REPLACE": "value1"}, {"key1": ["value1"]}),
         ([{"key1": "TO_REPLACE"}], {"TO_REPLACE": "value1"}, [{"key1": "value1"}]),
+        (
+            {"key1": "TO_REPLACE/file.txt"},
+            {"TO_REPLACE": "C:\\data\\study"},
+            {"key1": "C:\\data\\study/file.txt"},
+        ),
+        (
+            {"key1": "TO_REPLACE"},
+            {"TO_REPLACE": "C:\\temp\\new\\bids"},
+            {"key1": "C:\\temp\\new\\bids"},
+        ),
+        (
+            {"key1": "TO_REPLACE"},
+            {"TO_REPLACE": 'a "quoted" value'},
+            {"key1": 'a "quoted" value'},
+        ),
     ],
 )
 def test_apply_substitutions_to_json(json_obj, substitutions, expected_output):

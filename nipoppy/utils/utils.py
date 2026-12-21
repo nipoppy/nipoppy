@@ -242,16 +242,24 @@ def process_template_str(
     template_str: str,
     resolve_paths=True,
     objs=None,
+    escape_json=False,
     **kwargs,
 ) -> str:
-    """Replace template strings with values from kwargs or objects."""
+    """Replace template strings with values from kwargs or objects.
+
+    If ``escape_json`` is True, the replacement values are escaped so that the result
+    is still valid JSON when ``template_str`` is JSON text (e.g. for Windows paths).
+    """
 
     def replace(json_str: str, to_replace: str, replacement):
         if replacement is None:
             warnings.warn(f"Replacing {to_replace} with None")
         if resolve_paths and isinstance(replacement, Path):
             replacement = replacement.resolve()
-        return json_str.replace(to_replace, str(replacement))
+        replacement = str(replacement)
+        if escape_json:
+            replacement = _escape_json_str(replacement)
+        return json_str.replace(to_replace, replacement)
 
     def replace_from_objs(json_str: str, to_replace: str, objs):
         for obj in objs:
@@ -283,6 +291,11 @@ def process_template_str(
     return template_str
 
 
+def _escape_json_str(value: str) -> str:
+    """Escape a string so it can be inserted inside a JSON string value."""
+    return json.dumps(value)[1:-1]
+
+
 def apply_substitutions_to_json(
     json_obj: dict | list, substitutions: dict[str, str]
 ) -> dict | list:
@@ -294,7 +307,7 @@ def apply_substitutions_to_json(
             raise ConfigError(
                 f"Substitution value must be a string, got {type(value)} for key '{key}'"  # noqa: E501
             )
-        json_text = json_text.replace(key, value)
+        json_text = json_text.replace(key, _escape_json_str(value))
     return json.loads(json_text)
 
 
