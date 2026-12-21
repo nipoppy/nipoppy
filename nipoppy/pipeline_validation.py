@@ -1,10 +1,8 @@
 """Pipeline store functions."""
 
-import json
 import logging
 from pathlib import Path
 
-import boutiques
 from pydantic_core import ValidationError
 
 from nipoppy.config.hpc import HpcConfig
@@ -19,9 +17,10 @@ from nipoppy.config.schema import ensure_schema_version_exists
 from nipoppy.config.tracker import TrackerConfig
 from nipoppy.env import ConfigType, PipelineTypeEnum, StrOrPathLike
 from nipoppy.exceptions import ConfigError
+from nipoppy.integrations.boutiques import DescriptorFile, InvocationFile
 from nipoppy.layout import DatasetLayout, LayoutError
 from nipoppy.logger import get_logger
-from nipoppy.utils.utils import TEMPLATE_REPLACE_PATTERN, load_json
+from nipoppy.utils.utils import load_json
 
 logger = get_logger()
 
@@ -52,51 +51,6 @@ def _load_pipeline_config_file(
     ensure_schema_version_exists(fpath_config, ConfigType.PIPELINE, strict=strict)
 
     return config
-
-
-def _check_descriptor_file(
-    fpath_descriptor: StrOrPathLike, strict: bool = False
-) -> str:
-    """Validate a Boutiques descriptor file."""
-    descriptor_dict = load_json(fpath_descriptor)
-
-    descriptor_str = json.dumps(descriptor_dict)
-    try:
-        boutiques.validate(descriptor_str)
-    except boutiques.DescriptorValidationError as exception:
-        raise ConfigError(
-            f"Descriptor file {fpath_descriptor} is invalid:\n{exception}"
-        )
-
-    if TEMPLATE_REPLACE_PATTERN.search(descriptor_str) is not None:
-        error_message = f"Descriptor file {fpath_descriptor} contains Nipoppy-specific template variables. "  # noqa E501
-        if strict:
-            raise ConfigError(
-                error_message
-                + 'Please remove these variables, add a "container-image" field, and update "command-line" to include the pipeline executable. '  # noqa E501
-                + "See example here: https://zenodo.org/records/16876772?preview_file=descriptor.json."  # noqa E501
-            )
-        else:
-            logger.warning(
-                error_message
-                + "This will be deprecated in the future: you should update this file following steps listed in https://nipoppy.readthedocs.io/en/0.4.1/changelog.html#release-0-4-1."  # noqa E501
-            )
-
-    return descriptor_str
-
-
-def _check_invocation_file(fpath_invocation: Path, descriptor_str: str) -> None:
-    """Validate a Boutiques invocation file."""
-    invocation_dict = load_json(fpath_invocation, allow_json5=True)
-
-    try:
-        boutiques.invocation(
-            "--invocation", json.dumps(invocation_dict), descriptor_str
-        )
-    except boutiques.InvocationValidationError as exception:
-        raise ConfigError(
-            f"Invocation file {fpath_invocation} is invalid:\n{exception}"
-        )
 
 
 def _check_hpc_config_file(fpath_hpc_config: Path) -> None:
@@ -170,7 +124,8 @@ def _check_pipeline_files(
                 msg=f"\tChecking descriptor file: {step.DESCRIPTOR_FILE}",
             )
             fpath_descriptor = dpath_bundle / step.DESCRIPTOR_FILE
-            descriptor_str = _check_descriptor_file(fpath_descriptor, strict=strict)
+            descriptor = DescriptorFile.from_path(fpath_descriptor)
+            descriptor.validate(strict=strict)
             fpaths.append(fpath_descriptor)
 
             if step.INVOCATION_FILE is not None:
@@ -179,7 +134,8 @@ def _check_pipeline_files(
                     msg=f"\tChecking invocation file: {step.INVOCATION_FILE}",
                 )
                 fpath_invocation = dpath_bundle / step.INVOCATION_FILE
-                _check_invocation_file(fpath_invocation, descriptor_str)
+                invocation = InvocationFile.from_path(fpath_invocation)
+                invocation.validate(descriptor)
                 fpaths.append(fpath_invocation)
 
         if step.HPC_CONFIG_FILE is not None:

@@ -1,13 +1,11 @@
 """Abstract class for workflow runners and runner utilities."""
 
 import copy
-import json
 import shlex
 from abc import ABC
 from functools import cached_property
 from pathlib import Path
 
-from boutiques import bosh
 from typing_extensions import override
 
 from nipoppy.config.boutiques import BoutiquesConfig
@@ -15,6 +13,7 @@ from nipoppy.config.container import ContainerConfig
 from nipoppy.config.hpc import HpcConfig
 from nipoppy.container import ContainerHandler, get_container_handler
 from nipoppy.env import ContainerCommandEnum, StrOrPathLike
+from nipoppy.integrations.boutiques import DescriptorFile, InvocationFile
 from nipoppy.logger import get_logger
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import TEMPLATE_REPLACE_PATTERN, get_pipeline_tag, load_json
@@ -165,7 +164,7 @@ class Runner(BasePipelineWorkflow, ABC):
         container_handler: ContainerHandler | None = None,
         objs: list | None = None,
         **kwargs,
-    ):
+    ) -> tuple[DescriptorFile, InvocationFile]:
         """Launch a pipeline run using Boutiques."""
         bosh_exec_launch_args = ["--no-pull"]
 
@@ -176,16 +175,18 @@ class Runner(BasePipelineWorkflow, ABC):
         # expressions (legacy behaviour)
         if TEMPLATE_REPLACE_PATTERN.search(self.descriptor["command-line"]) is not None:
             logger.info("Processing the JSON descriptor")
-            descriptor_str = self.process_template_json(
-                self.descriptor,
-                participant_id=participant_id,
-                session_id=session_id,
-                objs=objs,
-                **kwargs,
-                return_str=True,
+            descriptor = DescriptorFile.from_json_str(
+                self.process_template_json(
+                    self.descriptor,
+                    participant_id=participant_id,
+                    session_id=session_id,
+                    objs=objs,
+                    **kwargs,
+                    return_str=True,
+                )
             )
         else:
-            descriptor = self.descriptor
+            descriptor = DescriptorFile.from_dict(self.descriptor)
 
             # if the descriptor is missing "container-image" but CONTAINER_INFO.URI is
             # set in the pipeline config, inject "container-image" so that the pipeline
@@ -203,7 +204,6 @@ class Runner(BasePipelineWorkflow, ABC):
                     descriptor, self.pipeline_config.CONTAINER_INFO.URI
                 )
 
-            descriptor_str = json.dumps(descriptor)
             if container_handler is None or descriptor.get("container-image") is None:
                 bosh_exec_launch_args.append("--no-container")
             else:
@@ -234,35 +234,36 @@ class Runner(BasePipelineWorkflow, ABC):
                         bosh_exec_launch_args.append("--force-docker")
 
         # validate the descriptor
-        logger.debug(f"Descriptor string: {descriptor_str}")
+        logger.debug(f"Descriptor string: {descriptor.json_str}")
         logger.info("Validating the JSON descriptor")
-        bosh(["validate", descriptor_str])
+        descriptor.validate()
 
         # process and validate the invocation
         logger.info("Processing the JSON invocation")
-        invocation_str = self.process_template_json(
-            self.invocation,
-            participant_id=participant_id,
-            session_id=session_id,
-            objs=objs,
-            **kwargs,
-            return_str=True,
+        invocation = InvocationFile.from_json_str(
+            self.process_template_json(
+                self.invocation,
+                participant_id=participant_id,
+                session_id=session_id,
+                objs=objs,
+                **kwargs,
+                return_str=True,
+            )
         )
-        logger.debug(f"Invocation string: {invocation_str}")
+        logger.debug(f"Invocation string: {invocation.json_str}")
         logger.info("Validating the JSON invocation")
-        bosh(["invocation", "-i", invocation_str, descriptor_str])
+        invocation.validate(descriptor)
 
         # run as a subprocess so that stdout/error are captured in the log
         # by default, this will raise an exception if the command fails
         self.bosh_runner(
-            invocation_str=invocation_str,
-            descriptor_str=descriptor_str,
+            invocation_str=invocation.json_str,
+            descriptor_str=descriptor.json_str,
             bosh_exec_launch_args=bosh_exec_launch_args,
             run_command=_run_command,
             dry_run=self.dry_run,
         )
-
-        return descriptor_str, invocation_str
+        return descriptor, invocation
 
     def process_container_config(
         self,
