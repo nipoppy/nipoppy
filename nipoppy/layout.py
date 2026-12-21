@@ -193,6 +193,7 @@ class DatasetLayout(Base):
 
     # file names
     fname_pipeline_config = "config.json"
+    fname_pipeline_source = "pipeline-source.json"
 
     def __init__(
         self,
@@ -225,6 +226,7 @@ class DatasetLayout(Base):
         self.fpath_spec = Path(fpath_config)
         self.config = config
         self.dpath_nipoppy = self.dpath_root / NIPOPPY_DIR_NAME
+        self.fpath_pipeline_source = self.dpath_nipoppy / self.fname_pipeline_source
 
         # directories
         self.dpath_bids: Path = self._prepend_study_path(self.config.dpath_bids.path)
