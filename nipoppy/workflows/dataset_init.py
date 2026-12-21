@@ -16,7 +16,11 @@ from nipoppy.env import (
     PipelineTypeEnum,
     StrOrPathLike,
 )
-from nipoppy.exceptions import FileOperationError, WorkflowError
+from nipoppy.exceptions import (
+    FileOperationError,
+    InvalidArgumentError,
+    WorkflowError,
+)
 from nipoppy.logger import get_logger
 from nipoppy.tabular.manifest import Manifest
 from nipoppy.utils import fileops
@@ -179,20 +183,26 @@ class InitWorkflow(BaseDatasetWorkflow):
         Handles copy/move/symlink modes.
         If --force, attempt to remove the pre-existing conflicting bids source.
         """
-        dpath = self.study.layout.dpath_bids
+        dpath_bids = self.study.layout.dpath_bids
+
+        if Path(self.bids_source).resolve().is_relative_to(dpath_bids.resolve()):
+            raise InvalidArgumentError(
+                f"BIDS source directory ({self.bids_source}) cannot be the same as "
+                f"or inside the study's BIDS directory ({dpath_bids})."
+            )
 
         # Handle edge case where we need to clobber existing data
-        if dpath.exists() and self.force:
-            fileops.rm(dpath, dry_run=self.dry_run)
+        if dpath_bids.exists() and self.force:
+            fileops.rm(dpath_bids, dry_run=self.dry_run)
 
-        fileops.mkdir(dpath.parent, dry_run=self.dry_run)
+        fileops.mkdir(dpath_bids.parent, dry_run=self.dry_run)
 
         if self.mode == "copy":
-            fileops.copy(self.bids_source, dpath, dry_run=self.dry_run)
+            fileops.copy(self.bids_source, dpath_bids, dry_run=self.dry_run)
         elif self.mode == "move":
-            fileops.movetree(self.bids_source, dpath, dry_run=self.dry_run)
+            fileops.movetree(self.bids_source, dpath_bids, dry_run=self.dry_run)
         elif self.mode == "symlink":
-            fileops.symlink(self.bids_source, dpath, dry_run=self.dry_run)
+            fileops.symlink(self.bids_source, dpath_bids, dry_run=self.dry_run)
         else:
             raise ValueError(f"Invalid mode: {self.mode}")
 
