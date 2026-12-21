@@ -7,7 +7,11 @@ import pytest
 import pytest_mock
 
 from nipoppy.exceptions import ExecutionError
-from nipoppy.workflows.services.boutiques import run_bosh_launch, run_bosh_simulate
+from nipoppy.workflows.services.boutiques import (
+    WRITABLE_TMPFS_HINT,
+    run_bosh_launch,
+    run_bosh_simulate,
+)
 
 
 @pytest.fixture
@@ -111,3 +115,147 @@ def test_bosh_simulate_log(
         run_command=mocked_run_command,
     )
     assert "Additional launch options:" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "stdout,stderr,launch_args",
+    [
+        (
+            "mktemp: failed to create file via template '/tmp/x.XXX': "
+            "Read-only file system",
+            "",
+            ["--force-apptainer"],
+        ),
+        (
+            "",
+            "mktemp: failed to create file via template '/tmp/x.XXX': "
+            "Read-only file system",
+            ["--force-singularity"],
+        ),
+        (
+            "mktemp: failed to create file via template '/tmp/x.XXX'",
+            "Error: Read-only file system",
+            None,
+        ),
+        (
+            b"Failed to create file via template '/tmp/x.XXX': read-only file system",
+            None,
+            ["--container-opts=--cleanenv"],
+        ),
+    ],
+)
+def test_run_bosh_launch_writable_tmpfs_hint(
+    stdout,
+    stderr,
+    launch_args,
+    bosh_descriptor,
+    invocation,
+    mocker: pytest_mock.MockerFixture,
+):
+    """Suggest --writable-tmpfs when container output has read-only template errors."""
+    called_process_error = subprocess.CalledProcessError(
+        returncode=1,
+        cmd=["bosh", "exec", "launch"],
+        output=stdout,
+        stderr=stderr,
+    )
+    mocked_run_command = mocker.Mock(side_effect=called_process_error)
+
+    with pytest.raises(ExecutionError) as exc_info:
+        run_bosh_launch(
+            invocation_str=json.dumps(invocation),
+            descriptor_str=json.dumps(bosh_descriptor),
+            bosh_exec_launch_args=launch_args,
+            run_command=mocked_run_command,
+        )
+
+    assert exc_info.value.__cause__ is called_process_error
+    assert exc_info.value.troubleshooting_hint == WRITABLE_TMPFS_HINT
+
+
+@pytest.mark.parametrize(
+    "stdout,stderr,launch_args",
+    [
+        ("mktemp: failed to create file via template '/tmp/x.XXX'", "", None),
+        ("", "OSError: Read-only file system", None),
+        (None, None, None),
+        (
+            "failed to create file via template: Read-only file system",
+            "",
+            ["--force-docker"],
+        ),
+        (
+            "failed to create file via template: Read-only file system",
+            "",
+            ["--no-container"],
+        ),
+        (
+            "failed to create file via template: Read-only file system",
+            "",
+            ["--container-opts=--writable-tmpfs --cleanenv", "--force-apptainer"],
+        ),
+        (
+            "failed to create file via template: Read-only file system",
+            "",
+            ["--container-opts", "--writable-tmpfs", "--force-singularity"],
+        ),
+        (
+            "failed to create file via template: Read-only file system",
+            "",
+            ['--container-opts="unterminated --writable-tmpfs', "--force-apptainer"],
+        ),
+    ],
+)
+def test_run_bosh_launch_no_writable_tmpfs_hint(
+    stdout,
+    stderr,
+    launch_args,
+    bosh_descriptor,
+    invocation,
+    mocker: pytest_mock.MockerFixture,
+):
+    """Fall back to default ExecutionError hint when conditions are not met."""
+    mocked_run_command = mocker.Mock(
+        side_effect=subprocess.CalledProcessError(
+            returncode=1,
+            cmd=["bosh", "exec", "launch"],
+            output=stdout,
+            stderr=stderr,
+        )
+    )
+
+    with pytest.raises(ExecutionError) as exc_info:
+        run_bosh_launch(
+            invocation_str=json.dumps(invocation),
+            descriptor_str=json.dumps(bosh_descriptor),
+            bosh_exec_launch_args=launch_args,
+            run_command=mocked_run_command,
+        )
+
+    assert exc_info.value.hint is None
+    assert exc_info.value.troubleshooting_hint == ExecutionError.default_hint
+
+
+def test_run_bosh_simulate_no_writable_tmpfs_hint(
+    bosh_descriptor,
+    invocation,
+    mocker: pytest_mock.MockerFixture,
+):
+    """Do not attach the --writable-tmpfs hint for simulation failures."""
+    mocked_run_command = mocker.Mock(
+        side_effect=subprocess.CalledProcessError(
+            returncode=1,
+            cmd=["bosh", "exec", "simulate"],
+            output="failed to create file via template: Read-only file system",
+        )
+    )
+
+    with pytest.raises(ExecutionError) as exc_info:
+        run_bosh_simulate(
+            invocation_str=json.dumps(invocation),
+            descriptor_str=json.dumps(bosh_descriptor),
+            run_command=mocked_run_command,
+        )
+
+    assert exc_info.value.hint is None
+    assert exc_info.value.troubleshooting_hint == ExecutionError.default_hint

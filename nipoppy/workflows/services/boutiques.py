@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 from typing import Protocol
 
@@ -10,6 +11,17 @@ from nipoppy.logger import get_logger
 from nipoppy.workflows.base import CommandRunner
 
 logger = get_logger()
+
+_READ_ONLY_TEMPLATE_PATTERNS = (
+    "failed to create file via template",
+    "read-only file system",
+)
+
+WRITABLE_TMPFS_HINT = (
+    "The container failed to create a temporary file on a read-only file system. "
+    'Try adding "--writable-tmpfs" to CONTAINER_CONFIG.ARGS in your global or '
+    "pipeline config."
+)
 
 
 class BoshRunnerCallable(Protocol):
@@ -52,6 +64,68 @@ class ErrorBuilder(Protocol):
         ...
 
 
+class ErrorHintBuilder(Protocol):
+    """Protocol for a function that builds a troubleshooting hint from a failure."""
+
+    def __call__(self, exception: subprocess.CalledProcessError) -> str | None:
+        """Build an optional troubleshooting hint from a failed subprocess."""
+        ...
+
+
+def _decode_output(output: str | bytes | None) -> str:
+    """Return subprocess output as a string."""
+    if output is None:
+        return ""
+    if isinstance(output, bytes):
+        return output.decode(errors="replace")
+    return output
+
+
+def _has_container_opt(bosh_exec_launch_args: list[str], opt: str) -> bool:
+    """Check whether a container option is already passed to bosh."""
+    for idx, arg in enumerate(bosh_exec_launch_args):
+        raw_opts: str | None = None
+        if arg.startswith("--container-opts="):
+            raw_opts = arg.removeprefix("--container-opts=")
+        elif arg == "--container-opts" and idx + 1 < len(bosh_exec_launch_args):
+            raw_opts = bosh_exec_launch_args[idx + 1]
+        if raw_opts is not None:
+            try:
+                opts = shlex.split(raw_opts)
+            except ValueError:
+                opts = raw_opts.split()
+            if opt in opts:
+                return True
+    return False
+
+
+def _get_launch_error_hint(
+    exception: subprocess.CalledProcessError,
+    bosh_exec_launch_args: list[str],
+) -> str | None:
+    """Return a troubleshooting hint for known Boutiques container launch failures."""
+    if any(
+        flag in bosh_exec_launch_args for flag in ("--force-docker", "--no-container")
+    ):
+        return None
+    if _has_container_opt(bosh_exec_launch_args, "--writable-tmpfs"):
+        return None
+
+    combined_output = "\n".join(
+        part
+        for part in (
+            _decode_output(exception.stdout),
+            _decode_output(exception.stderr),
+        )
+        if part
+    ).lower()
+
+    if all(pattern in combined_output for pattern in _READ_ONLY_TEMPLATE_PATTERNS):
+        return WRITABLE_TMPFS_HINT
+
+    return None
+
+
 def _run_bosh_command(
     invocation_str: str,
     descriptor_str: str,
@@ -62,6 +136,7 @@ def _run_bosh_command(
     mode: str,
     command_builder: CommandBuilder,
     error_message_builder: ErrorBuilder,
+    error_hint_builder: ErrorHintBuilder | None = None,
 ) -> int:
     """Execute a Boutiques command with shared error handling.
 
@@ -73,6 +148,9 @@ def _run_bosh_command(
     error_message_builder : ErrorBuilder
         A function that builds an error message based on the exit code of a failed
         command.
+    error_hint_builder : ErrorHintBuilder, optional
+        A function that returns an optional troubleshooting hint from the failed
+        subprocess error.
     """
     if bosh_exec_launch_args is None:
         bosh_exec_launch_args = []
@@ -87,7 +165,11 @@ def _run_bosh_command(
     try:
         run_command(command, quiet=True, dry_run=dry_run)
     except subprocess.CalledProcessError as exception:
-        raise ExecutionError(error_message_builder(exception.returncode))
+        hint = error_hint_builder(exception) if error_hint_builder is not None else None
+        raise ExecutionError(
+            error_message_builder(exception.returncode),
+            hint=hint,
+        ) from exception
 
     return 0
 
@@ -136,15 +218,21 @@ def run_bosh_launch(
             "Hint: make sure the shell command above is correct."
         )
 
+    launch_args = bosh_exec_launch_args or []
+
+    def error_hint_builder(exception: subprocess.CalledProcessError) -> str | None:
+        return _get_launch_error_hint(exception, launch_args)
+
     return _run_bosh_command(
         invocation_str=invocation_str,
         descriptor_str=descriptor_str,
-        bosh_exec_launch_args=bosh_exec_launch_args,
+        bosh_exec_launch_args=launch_args,
         run_command=run_command,
         dry_run=dry_run,
         mode="Running",
         command_builder=command_builder,
         error_message_builder=error_message_builder,
+        error_hint_builder=error_hint_builder,
     )
 
 

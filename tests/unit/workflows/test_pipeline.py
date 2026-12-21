@@ -3,6 +3,7 @@
 import builtins
 import importlib
 import json
+import logging
 import re
 from collections.abc import Generator
 from contextlib import nullcontext
@@ -32,8 +33,10 @@ from nipoppy.env import (
 )
 from nipoppy.exceptions import (
     ConfigError,
+    ExecutionError,
     FileOperationError,
     InvalidArgumentError,
+    NipoppyError,
     ReturnCode,
     WorkflowError,
 )
@@ -1154,6 +1157,41 @@ def test_run_main_catch_errors(workflow: PipelineWorkflow):
     assert workflow.n_total == 1
     assert workflow.n_success == 0
     assert workflow.return_code == ReturnCode.PARTIAL_SUCCESS
+
+
+@pytest.mark.parametrize(
+    "exception,expected_hint",
+    [
+        (ExecutionError("boom", hint="Use --writable-tmpfs"), "Use --writable-tmpfs"),
+        (ExecutionError("boom"), None),
+        (NipoppyError("boom"), None),
+        (RuntimeError("boom"), None),
+    ],
+)
+@pytest.mark.no_xdist
+def test_run_single_wrapper_logs_troubleshooting_hint(
+    exception: Exception,
+    expected_hint: str | None,
+    workflow: PipelineWorkflow,
+    mocker: pytest_mock.MockFixture,
+    caplog: pytest.LogCaptureFixture,
+):
+    mocker.patch.object(workflow, "run_single", side_effect=exception)
+
+    success, result = workflow._run_single_wrapper("01", "1")
+
+    assert not success
+    assert result is None
+    if expected_hint is not None:
+        assert any(
+            record.levelno == logging.INFO
+            and f"Troubleshooting: {expected_hint}" in record.message
+            for record in caplog.records
+        )
+    else:
+        assert not any(
+            "Troubleshooting:" in record.message for record in caplog.records
+        )
 
 
 @pytest.mark.parametrize("write_subcohort", ["list.tsv", "to_run.tsv"])

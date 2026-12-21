@@ -7,7 +7,9 @@ import shlex
 import subprocess
 import sys
 from abc import ABC, abstractmethod
+from collections import deque
 from collections.abc import Sequence
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from functools import cached_property
 from pathlib import Path
 from typing import Protocol
@@ -56,6 +58,29 @@ def _log_command(command: str):
     logger.info(f"{LogPrefix.RUN} {command}", extra={"markup": False})
 
 
+_MAX_CAPTURED_OUTPUT_LINES = 1000
+
+
+def _log_stream(
+    output_source,
+    log_prefix: str,
+    log_level: int = logging.INFO,
+    captured_lines: deque[str] | None = None,
+) -> None:
+    """Consume lines from an IO stream, log them, and optionally record them."""
+    for line in output_source:
+        line = line.rstrip("\n")
+        if captured_lines is not None:
+            captured_lines.append(line)
+        # using extra={"markup": False} in case the output contains substrings
+        # that would be interpreted as closing tags by the RichHandler
+        logger.log(
+            level=log_level,
+            msg=f"{log_prefix} {line}",
+            extra={"markup": False},
+        )
+
+
 class CommandRunner(Protocol):
     """Protocol for functions that run commands, used for strategy injection."""
 
@@ -84,7 +109,9 @@ def _run_command(
     """Run a command in a subprocess.
 
     The command's stdout and stderr outputs are written to the log
-    with special prefixes.
+    with special prefixes. When ``check`` is True, up to the last
+    ``_MAX_CAPTURED_OUTPUT_LINES`` lines of each stream are attached to the
+    raised ``subprocess.CalledProcessError``.
 
     If in "dry run" mode, the command is not executed, and the method returns
     the command string. Otherwise, the subprocess.Popen object is returned
@@ -106,19 +133,6 @@ def _run_command(
     -------
     subprocess.Popen or str
     """
-
-    def process_output(output_source, log_prefix: str, log_level=logging.INFO):
-        """Consume lines from an IO stream and log them."""
-        for line in output_source:
-            line = line.strip("\n")
-            # using extra={"markup": False} in case the output contains substrings
-            # that would be interpreted as closing tags by the RichHandler
-            logger.log(
-                level=log_level,
-                msg=f"{log_prefix} {line}",
-                extra={"markup": False},
-            )
-
     # build command string
     if not isinstance(command_or_args, str):
         args = [str(arg) for arg in command_or_args]
@@ -135,28 +149,59 @@ def _run_command(
         _log_command(command)
 
     if not dry_run:
-        process: subprocess.Popen[str] = subprocess.Popen(
-            command_or_args,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            **kwargs,
+        kwargs.setdefault("errors", "replace")
+        stdout_lines: deque[str] | None = (
+            deque(maxlen=_MAX_CAPTURED_OUTPUT_LINES) if check else None
         )
-
-        while process.poll() is None:
-            process_output(
-                process.stdout,
-                LogPrefix.RUN_STDOUT,
-            )
-
-            process_output(
-                process.stderr,
-                LogPrefix.RUN_STDERR,
-                log_level=logging.ERROR,
-            )
+        stderr_lines: deque[str] | None = (
+            deque(maxlen=_MAX_CAPTURED_OUTPUT_LINES) if check else None
+        )
+        with (
+            subprocess.Popen(
+                command_or_args,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                **kwargs,
+            ) as process,
+            ThreadPoolExecutor(max_workers=2) as executor,
+        ):
+            try:
+                # Drain stdout and stderr concurrently to avoid pipe-buffer deadlocks.
+                futures = [
+                    executor.submit(
+                        _log_stream,
+                        process.stdout,
+                        LogPrefix.RUN_STDOUT,
+                        logging.INFO,
+                        stdout_lines,
+                    ),
+                    executor.submit(
+                        _log_stream,
+                        process.stderr,
+                        LogPrefix.RUN_STDERR,
+                        logging.ERROR,
+                        stderr_lines,
+                    ),
+                ]
+                # Stop waiting on the first reader failure so we can kill the child
+                # before executor.__exit__ blocks waiting for the other reader thread.
+                done, _ = wait(futures, return_when=FIRST_EXCEPTION)
+                for future in done:
+                    future.result()
+            except BaseException:
+                # Kill child before executor.__exit__ waits on reader threads.
+                process.kill()
+                process.wait()
+                raise
 
         if check and process.returncode != 0:
-            raise subprocess.CalledProcessError(process.returncode, command)
+            raise subprocess.CalledProcessError(
+                process.returncode,
+                command,
+                output="\n".join(stdout_lines) if stdout_lines is not None else None,
+                stderr="\n".join(stderr_lines) if stderr_lines is not None else None,
+            )
 
         run_output = process
 
