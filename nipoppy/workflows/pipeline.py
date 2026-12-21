@@ -501,12 +501,16 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
 
     def set_up_bids_db(
         self,
-        dpath_pybids_db: StrOrPathLike,
+        dpath_pybids_db: StrOrPathLike | None,
         participant_id: str | None = None,
         session_id: str | None = None,
     ) -> bids.BIDSLayout:
-        """Set up the BIDS database."""
-        dpath_pybids_db: Path = Path(dpath_pybids_db)
+        """Set up the BIDS database.
+
+        If ``dpath_pybids_db`` is None, the database is kept in memory.
+        """
+        if dpath_pybids_db is not None:
+            dpath_pybids_db = Path(dpath_pybids_db)
 
         pybids_ignore_patterns = self.pybids_ignore_patterns.copy()
 
@@ -526,7 +530,11 @@ class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
             f"patterns: {pybids_ignore_patterns}"
         )
 
-        if dpath_pybids_db.exists() and list(dpath_pybids_db.iterdir()):
+        if (
+            dpath_pybids_db is not None
+            and dpath_pybids_db.exists()
+            and list(dpath_pybids_db.iterdir())
+        ):
             logger.warning(
                 f"Overwriting existing BIDS database directory: {dpath_pybids_db}"
             )

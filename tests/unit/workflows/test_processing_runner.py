@@ -205,6 +205,19 @@ def test_run_cleanup(runner: ProcessingRunner, keep_workdir):
             assert not dpath.exists()
 
 
+def test_run_cleanup_simulate(runner: ProcessingRunner):
+    """A simulation should not delete files that a real run may be using."""
+    runner.simulate = True
+    runner.keep_workdir = False
+    dpaths = [runner.dpath_pipeline_bids_db, runner.dpath_pipeline_work]
+    for dpath in dpaths:
+        dpath.mkdir(parents=True)
+        (dpath / "file.txt").touch()
+    runner.run_cleanup()
+    for dpath in dpaths:
+        assert (dpath / "file.txt").exists()
+
+
 @pytest.mark.parametrize("n_success", [1, 2])
 def test_run_failed_cleanup(runner: ProcessingRunner, n_success):
     runner.keep_workdir = False
@@ -585,6 +598,21 @@ def test_run_single_pybids_db(
         )
     else:
         mocked_set_up_bids_db.assert_not_called()
+
+
+def test_run_single_pybids_db_simulate(
+    runner: ProcessingRunner, mocker: pytest_mock.MockFixture
+):
+    runner.simulate = True
+    runner.pipeline_step_config.GENERATE_PYBIDS_DATABASE = True
+    mocked_set_up_bids_db = mocker.patch.object(runner, "set_up_bids_db")
+    mocker.patch.object(runner, "launch_boutiques_run")
+
+    runner.run_single(participant_id="01", session_id="1")
+
+    mocked_set_up_bids_db.assert_called_once_with(
+        dpath_pybids_db=None, participant_id="01", session_id="1"
+    )
 
 
 def test_run_single_bids_path_injection_with_pybids_database(
