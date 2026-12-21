@@ -3,13 +3,17 @@
 from pathlib import Path
 
 import pytest
+import pytest_mock
 
+import nipoppy.workflows.pipeline_store.create
 from nipoppy.env import PROGRAM_VERSION, PipelineTypeEnum
 from nipoppy.exceptions import FileOperationError, WorkflowError
 from nipoppy.pipeline_validation import check_pipeline_bundle
 from nipoppy.utils.utils import TEMPLATE_PIPELINE_PATH, load_json
 from nipoppy.workflows.pipeline_store.create import (
     PipelineCreateWorkflow,
+    _get_hpc_updates_from_descriptor,
+    _seconds_to_hms,
 )
 from tests.conftest import TEST_PIPELINE
 
@@ -131,9 +135,14 @@ def test_create_already_exists(workflow: PipelineCreateWorkflow):
         workflow.run_main()
 
 
-def test_create_from_descriptor(workflow: PipelineCreateWorkflow):
+def test_create_from_descriptor(
+    workflow: PipelineCreateWorkflow, mocker: pytest_mock.MockerFixture
+):
     """Test the behavior when the bundle is created from a descriptor."""
     source_descriptor = TEST_PIPELINE / "descriptor.json"
+    spied_get_hpc_updates = mocker.spy(
+        nipoppy.workflows.pipeline_store.create, "_get_hpc_updates_from_descriptor"
+    )
 
     workflow.source_descriptor = source_descriptor
     workflow.run_main()
@@ -155,13 +164,105 @@ def test_create_from_descriptor(workflow: PipelineCreateWorkflow):
     }
 
     descriptor = load_json(workflow.pipeline_dir.joinpath("descriptor.json"))
-    config = load_json(workflow.pipeline_dir.joinpath("config.json"), allow_json5=True)
+    spied_get_hpc_updates.assert_called_once_with(descriptor)
+
+    config_file_path = workflow.pipeline_dir.joinpath("config.json")
+    config = load_json(config_file_path, allow_json5=True)
     assert config["NAME"] == descriptor["name"]
     assert config["VERSION"] == descriptor["tool-version"]
     assert (
         config["CONTAINER_INFO"]["URI"]
         == "docker://nipreps/[[PIPELINE_NAME]]:[[PIPELINE_VERSION]]"
     )
+    assert _has_correct_JSON5_comment(config_file_path)
+
+    hpc_file_path = workflow.pipeline_dir.joinpath("hpc.json5")
+    assert load_json(hpc_file_path, allow_json5=True) == {
+        "ACCOUNT": "[[HPC_ACCOUNT_NAME]]",
+        "TIME": "0:01:00",
+        "CORES": "1",
+        "MEMORY": "1G",
+        "ARRAY_CONCURRENCY_LIMIT": "",
+    }
+    assert _has_correct_JSON5_comment(hpc_file_path)
+
+
+@pytest.mark.parametrize(
+    "seconds,expected",
+    [
+        (0.1, "0:00:01"),
+        (59.1, "0:01:00"),
+        (60, "0:01:00"),
+        (2700, "0:45:00"),
+        (3599.1, "1:00:00"),
+        (3661.2, "1:01:02"),
+        (5400, "1:30:00"),
+        (90000, "25:00:00"),
+    ],
+)
+def test_seconds_to_hms(seconds: float, expected: str):
+    """Test converting seconds to H:MM:SS format."""
+    assert _seconds_to_hms(seconds) == expected
+
+
+@pytest.mark.parametrize(
+    "descriptor,expected_updates",
+    [
+        pytest.param(
+            {
+                "suggested-resources": {
+                    "cpu-cores": 20,
+                    "ram": 40,
+                    "nodes": 1,
+                    "disk-space": 100,
+                    "walltime-estimate": 2700,
+                }
+            },
+            [
+                (["TIME"], "0:45:00"),
+                (["CORES"], "20"),
+                (["MEMORY"], "40G"),
+            ],
+            id="all_bosh_fields",
+        ),
+        pytest.param(
+            {"suggested-resources": {"ram": 4.5}},
+            [(["MEMORY"], "5G")],
+            id="fractional_ram_rounded_up",
+        ),
+        pytest.param(
+            {"suggested-resources": {"ram": 40.0}},
+            [(["MEMORY"], "40G")],
+            id="float_whole_ram",
+        ),
+        pytest.param(
+            {"suggested-resources": {"ram": 0, "walltime-estimate": 0}},
+            [],
+            id="zero_int_skipped",
+        ),
+        pytest.param(
+            {"suggested-resources": {"ram": 0.0, "walltime-estimate": 0.0}},
+            [],
+            id="zero_float_skipped",
+        ),
+        pytest.param(
+            {"suggested-resources": {}},
+            [],
+            id="empty_suggested_resources",
+        ),
+        pytest.param(
+            {},
+            [],
+            id="missing_suggested_resources",
+        ),
+    ],
+)
+def test_get_hpc_updates_from_descriptor(
+    descriptor: dict,
+    expected_updates: list[tuple[list[str], str]],
+):
+    """Test extracting hpc.json5 updates from descriptor suggested-resources."""
+    assert _get_hpc_updates_from_descriptor(descriptor) == expected_updates
 
 
 @pytest.mark.parametrize(

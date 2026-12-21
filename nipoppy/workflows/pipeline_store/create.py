@@ -1,5 +1,6 @@
 """Workflow for pipeline validate command."""
 
+import math
 import warnings
 from pathlib import Path
 
@@ -16,6 +17,40 @@ from nipoppy.utils.utils import TEMPLATE_PIPELINE_PATH, load_json
 from nipoppy.workflows.base import BaseWorkflow
 
 logger = get_logger()
+
+
+def _seconds_to_hms(seconds: float) -> str:
+    """Convert a duration in seconds to an ``H:MM:SS`` string.
+
+    Fractional seconds are rounded up to the nearest whole second.
+    """
+    total_seconds = math.ceil(seconds)
+    hours, remainder = divmod(total_seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}"
+
+
+def _get_hpc_updates_from_descriptor(
+    descriptor: dict,
+) -> list[tuple[list[str], str]]:
+    """Build JSON5 updates for ``hpc.json5`` from ``suggested-resources``."""
+    suggested_resources = descriptor.get("suggested-resources", {})
+
+    updates: list[tuple[list[str], str]] = []
+
+    walltime = suggested_resources.get("walltime-estimate")
+    if walltime is not None and walltime > 0:
+        updates.append((["TIME"], _seconds_to_hms(walltime)))
+
+    cpu_cores = suggested_resources.get("cpu-cores")
+    if cpu_cores is not None and cpu_cores > 0:
+        updates.append((["CORES"], str(cpu_cores)))
+
+    ram = suggested_resources.get("ram")
+    if ram is not None and (ram_gb := math.ceil(ram)) > 0:
+        updates.append((["MEMORY"], f"{ram_gb}G"))
+
+    return updates
 
 
 class PipelineCreateWorkflow(BaseWorkflow):
@@ -98,9 +133,10 @@ class PipelineCreateWorkflow(BaseWorkflow):
         with invocation_path.open("a") as file_invocation:
             file_invocation.write(boutiques.example(str(descriptor_path)))
 
+        hpc_config_path = target.joinpath(pipeline_step_config.HPC_CONFIG_FILE)
         fileops.copy_template(
             TEMPLATE_PIPELINE_PATH.joinpath(pipeline_step_config.HPC_CONFIG_FILE),
-            target.joinpath(pipeline_step_config.HPC_CONFIG_FILE),
+            hpc_config_path,
             substitutions=substitutions,
             dry_run=self.dry_run,
         )
@@ -113,7 +149,6 @@ class PipelineCreateWorkflow(BaseWorkflow):
             dry_run=self.dry_run,
         )
 
-        # Populate the config.json using descriptor information
         if source_descriptor is not None:
             descriptor = load_json(source_descriptor)
             updates = [
@@ -130,8 +165,11 @@ class PipelineCreateWorkflow(BaseWorkflow):
                 uri = uri.replace(descriptor["tool-version"], "[[PIPELINE_VERSION]]")
                 updates.append((["CONTAINER_INFO", "URI"], uri))
 
+            hpc_updates = _get_hpc_updates_from_descriptor(descriptor)
+
             if not self.dry_run:
                 update_json5_file(dest_pipeline_config_path, updates)
+                update_json5_file(hpc_config_path, hpc_updates)
 
         # Only PROCESSING pipelines have a tracker.json file
         if self.type_ == PipelineTypeEnum.PROCESSING:
