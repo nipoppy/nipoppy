@@ -139,7 +139,7 @@ Expected output:
 ```
 ...
 
-INFO     Available bidsification pipelines and versions:
+INFO     bidsification
 INFO            - dcm2bids (3.2.0)
 
 ...
@@ -221,9 +221,9 @@ Expected output:
 ```
 ...
 
-INFO     Available bidsification pipelines and versions:
+INFO     bidsification
 INFO            - dcm2bids (3.2.0)
-INFO     Available processing pipelines and versions:
+INFO     processing
 INFO            - mriqc (23.1.0)
 
 ...
