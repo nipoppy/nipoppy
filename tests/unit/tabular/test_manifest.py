@@ -84,6 +84,11 @@ def test_validate_parses_datatype():
     "data,session_id,expected_count",
     [
         (
+            (["01", "02"], ["BL", "M12"], [None, None], [["anat"], ["anat"]]),
+            None,
+            0,
+        ),
+        (
             (["01"], ["BL"], None, [[]]),
             "BL",
             0,
