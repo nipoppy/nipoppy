@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import glob
 import json
 import re
 from abc import ABC, abstractmethod
@@ -12,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 import rich
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 from pydantic import ValidationError
 
 from nipoppy.config.boutiques import (
@@ -44,7 +45,6 @@ from nipoppy.exceptions import (
     ReturnCode,
     WorkflowError,
 )
-from nipoppy.layout import DatasetLayout
 from nipoppy.logger import get_logger
 from nipoppy.utils import fileops
 from nipoppy.utils.bids import (
@@ -85,10 +85,13 @@ def get_pipeline_version(
 ) -> str:
     """Get the latest version associated with a pipeline.
 
+    Versions are inferred from pipeline bundle directory names matching
+    ``<pipeline_name>-<version>`` without loading pipeline config files.
+
     Parameters
     ----------
     pipeline_name : str
-        Name of the pipeline, as specified in the config
+        Name of the pipeline
     dpath_pipelines : nipoppy.env.StrOrPathLike
         Path to directory containing pipeline bundle subdirectories
 
@@ -97,31 +100,34 @@ def get_pipeline_version(
     str
         The pipeline version
     """
-    installed_pipelines = []
-    pipeline_config_latest = None
-    for fpath_pipeline_config in Path(dpath_pipelines).glob(
-        f"*/{DatasetLayout.fname_pipeline_config}"
-    ):
-        pipeline_config = BasePipelineConfig(
-            **load_json(fpath_pipeline_config, allow_json5=True)
-        )
-        if pipeline_config.NAME == pipeline_name:
-            if pipeline_config_latest is None:
-                pipeline_config_latest = pipeline_config
-            elif Version(pipeline_config.VERSION) > Version(
-                pipeline_config_latest.VERSION
-            ):
-                pipeline_config_latest = pipeline_config
-        installed_pipelines.append((pipeline_config.NAME, pipeline_config.VERSION))
+    dpath_pipelines = Path(dpath_pipelines)
+    prefix = f"{pipeline_name}-"
 
-    if pipeline_config_latest is not None:
-        return pipeline_config_latest.VERSION
-    else:
-        raise WorkflowError(
-            f"No config found for pipeline with NAME={pipeline_name}"
-            ". Installed pipelines: "
-            + ", ".join(f"{name} {version}" for name, version in installed_pipelines)
-        )
+    versions: list[tuple[Version, str]] = []
+    for dpath in dpath_pipelines.glob(f"{glob.escape(pipeline_name)}-*"):
+        if not dpath.is_dir():
+            continue
+        name, version_str = dpath.name.rsplit("-", 1)
+        if name != pipeline_name:
+            try:
+                Version(version_str)
+                continue  # different pipeline (e.g. freesurfer-stats-10.3.0)
+            except InvalidVersion:
+                version_str = dpath.name.removeprefix(prefix)
+        try:
+            # Keep original version_str; str(Version(...)) normalizes (e.g. drops "v")
+            versions.append((Version(version_str), version_str))
+        except InvalidVersion:
+            logger.debug(
+                f'Skipping directory {dpath}: "{version_str}" is not a valid version'
+            )
+
+    if versions:
+        return max(versions)[1]
+
+    raise WorkflowError(
+        f"No installed version found for pipeline {pipeline_name} in {dpath_pipelines}"
+    )
 
 
 class BasePipelineWorkflow(BaseDatasetWorkflow, ABC):
